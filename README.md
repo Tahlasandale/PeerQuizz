@@ -21,7 +21,7 @@ Puis ouvrir <http://localhost:8080>. Le service worker est actif sur `localhost`
 - **Hébergement P2P** : salon `PQ-XXXX` via PeerJS, synchronisation d'état, heartbeat ping/pong, reconnexion par `playerId`.
 - **Partage** : code de session, lien `?room=PQ-XXXX` et QR Code.
 - **Rejoindre** : saisie manuelle du code ou scan du QR Code à la caméra (jsQR).
-- **Éditeur de quiz** : questions/réponses, bonne réponse, durée par question, réorganisation, import/export CSV, sauvegarde automatique dans `localStorage`.
+- **Éditeur de quiz** : questions/réponses, bonne réponse, durée par question, réorganisation, import/export CSV, collage direct de CSV (ajout ou remplacement, blocs IA et tableurs supportés), sauvegarde automatique dans `localStorage`.
 - **Partage sans serveur** : un bouton **Partager** encode le quiz compressé dans le fragment d'URL (`#v1=...`) et génère le QR code correspondant. Le fragment n'est jamais envoyé au serveur.
 - **Générateur de prompts IA** : prompt prêt à copier pour créer un quiz (sujet, public, langue, nombre de questions, durée).
 - **Partie** : questions chronométrées, révélation, classement, podium final.

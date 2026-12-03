@@ -1,5 +1,5 @@
 /* PeerQuizz — service worker (app shell + runtime cache) */
-const VERSION = 'v2';
+const VERSION = 'v3';
 const APP_CACHE = `peerquizz-app-${VERSION}`;
 const RUNTIME_CACHE = `peerquizz-runtime-${VERSION}`;
 
