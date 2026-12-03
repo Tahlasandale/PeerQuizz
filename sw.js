@@ -1,5 +1,5 @@
 /* PeerQuizz — service worker (app shell + runtime cache) */
-const VERSION = 'v3';
+const VERSION = 'v4';
 const APP_CACHE = `peerquizz-app-${VERSION}`;
 const RUNTIME_CACHE = `peerquizz-runtime-${VERSION}`;
 
@@ -58,6 +58,9 @@ self.addEventListener('fetch', (event) => {
 
   // Le navigateur gère lui-même les mises à jour du service worker.
   if (url.pathname.endsWith('/sw.js')) return;
+
+  // Ne jamais mettre en cache les appels aux raccourcisseurs d'URL.
+  if (url.hostname === 'is.gd' || url.hostname === 'da.gd') return;
 
   if (request.mode === 'navigate') {
     event.respondWith(handleNavigation(request));

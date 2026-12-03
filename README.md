@@ -18,11 +18,11 @@ Puis ouvrir <http://localhost:8080>. Le service worker est actif sur `localhost`
 ## Fonctionnalités
 
 - **Accueil minimaliste** : Rejoindre, Héberger, Créer un quiz, installer l'application.
-- **Hébergement P2P** : salon `PQ-XXXX` via PeerJS, synchronisation d'état, heartbeat ping/pong, reconnexion par `playerId`.
+- **Hébergement P2P & Relais Wi-Fi** : salon `PQ-XXXX` via PeerJS (WebRTC) avec repli automatique sur relais WebSocket sécurisé (WSS) si le Wi-Fi bloque le P2P direct, synchronisation d'état, heartbeat ping/pong, reconnexion par `playerId`.
 - **Partage** : code de session, lien `?room=PQ-XXXX` et QR Code.
 - **Rejoindre** : saisie manuelle du code ou scan du QR Code à la caméra (jsQR).
 - **Éditeur de quiz** : questions/réponses, bonne réponse, durée par question, réorganisation, import/export CSV, collage direct de CSV (ajout ou remplacement, blocs IA et tableurs supportés), sauvegarde automatique dans `localStorage`.
-- **Partage sans serveur** : un bouton **Partager** encode le quiz compressé dans le fragment d'URL (`#v1=...`) et génère le QR code correspondant. Le fragment n'est jamais envoyé au serveur.
+- **Partage sans serveur & Lien court** : le bouton **Partager** encode le quiz compressé en format compact `#v2=` (rétrocompatible `#v1=`), le raccourcit automatiquement via `is.gd` / `da.gd` pour un QR code très facile à scanner, avec bascule instantanée vers le lien complet autonome hors ligne.
 - **Générateur de prompts IA** : prompt prêt à copier pour créer un quiz (sujet, public, langue, nombre de questions, durée).
 - **Partie** : questions chronométrées, révélation, classement, podium final.
 - **PWA** : manifeste, icônes maskables, installation sur mobile/desktop et app shell hors ligne.

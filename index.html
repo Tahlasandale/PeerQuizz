@@ -1423,7 +1423,7 @@
       width: fit-content;
       max-width: 100%;
       margin: 1.15rem auto 0;
-      padding: 14px;
+      padding: 18px;
       border-radius: 18px;
       background: #ffffff;
       box-shadow: 0 0 0 1px rgba(0, 245, 212, 0.36), 0 18px 45px rgba(0, 0, 0, 0.45);
@@ -1441,6 +1441,38 @@
       text-align: center;
       color: var(--text-muted);
       font-size: 0.78rem;
+    }
+
+    .share-meta-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.6rem;
+      flex-wrap: wrap;
+      margin-top: 0.55rem;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    .share-meta-status.is-short {
+      color: var(--neon-cyan);
+      font-weight: 600;
+    }
+
+    .btn-link-subtle {
+      background: none;
+      border: none;
+      color: var(--neon-cyan);
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 0;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    .btn-link-subtle:hover {
+      opacity: 0.85;
     }
 
     /* ==========================================================================
@@ -2013,6 +2045,10 @@
           <input type="text" id="share-url-input" readonly spellcheck="false" />
           <button type="button" id="btn-copy-share-url" class="btn btn-primary btn-sm">Copier</button>
         </div>
+        <div class="share-meta-row">
+          <span id="share-mode-status" class="share-meta-status" aria-live="polite"></span>
+          <button type="button" id="btn-toggle-share-mode" class="btn-link-subtle" hidden>Afficher le lien complet hors ligne</button>
+        </div>
       </div>
 
       <div id="share-length-warning" class="share-warning" hidden></div>
@@ -2064,8 +2100,8 @@
     const PEER_PREFIX = 'peerquizz-p2p-v1-';
     const EDITOR_STORAGE_KEY = 'peerquizz_studio_draft_v1';
 
-    // Partage d'un quiz dans le fragment d'URL (#v1=...)
-    const SHARE_HASH_VERSION = 1;
+    // Partage d'un quiz dans le fragment d'URL (#v2=... rétrocompatible #v1=...)
+    const SHARE_HASH_VERSION = 2;
     const SHARE_MAX_URL_LENGTH = 2000;
     const SHARE_MAX_QR_LENGTH = 2900;
     const SHARE_MAX_QUESTIONS = 100;
@@ -2073,6 +2109,16 @@
     const SHARE_MAX_QUESTION_LENGTH = 500;
     const SHARE_MAX_OPTION_LENGTH = 200;
     const SHARE_MAX_DECOMPRESSED_BYTES = 1024 * 1024;
+    const SHARE_SHORTENER_TIMEOUT_MS = 5000;
+
+    // Relais WebSocket MQTT publics gratuits en secours si WebRTC est bloqué (même Wi-Fi / NAT / mDNS)
+    const RELAY_BROKERS = [
+      'wss://test.mosquitto.org:8081/mqtt',
+      'wss://broker.hivemq.com:8884/mqtt',
+      'wss://broker.emqx.io:8084/mqtt'
+    ];
+    const RELAY_TOPIC_PREFIX = 'peerquizz/v1/';
+    const WEBRTC_FALLBACK_MS = 3500;
 
     // Configuration ICE / STUN multi-fournisseurs pour traverser les NAT mobiles (4G/5G/Wi-Fi)
     const PEER_CONFIG = {
@@ -2182,6 +2228,20 @@
       playerTimerInterval: null,
       playerHeartbeatInterval: null,
       joinTimeout: null,
+
+      // Transport hybride (WebRTC P2P + relais WSS)
+      transport: null, // 'webrtc' | 'relay'
+      relayClient: null,
+      relayConns: new Map(),
+      webrtcFallbackTimer: null,
+      relayFallbackRunning: false,
+      networkEpoch: 0,
+
+      // Partage URL courte / complète
+      shareFullUrl: '',
+      shareShortUrl: '',
+      shareMode: 'full',
+      shareRequestSeq: 0,
 
       // Scanner QR Caméra
       qrStream: null,
@@ -2361,6 +2421,9 @@
     }
 
     async function compressShareBytes(bytes) {
+      if (window.pako && typeof window.pako.deflateRaw === 'function') {
+        return window.pako.deflateRaw(bytes, { level: 9 });
+      }
       if (typeof CompressionStream === 'function') {
         try {
           const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'));
@@ -2368,9 +2431,6 @@
         } catch (_) {
           // Certains navigateurs exposent CompressionStream sans deflate-raw.
         }
-      }
-      if (window.pako && typeof window.pako.deflateRaw === 'function') {
-        return window.pako.deflateRaw(bytes);
       }
       throw new Error("La compression n'est pas disponible dans ce navigateur.");
     }
@@ -2435,13 +2495,23 @@
       return { title, questions };
     }
 
+    function sanitizeCompactField(val) {
+      return String(val ?? '').replace(/[\x1e\x1f]/g, ' ').trim();
+    }
+
     async function buildQuizShareUrl(title, questions) {
-      const payload = {
-        v: SHARE_HASH_VERSION,
-        t: title,
-        q: questions.map(q => [q.question, q.options, q.correctIndex, q.time])
-      };
-      const bytes = new TextEncoder().encode(JSON.stringify(payload));
+      const cleanTitle = sanitizeCompactField(title) || 'Quiz partagé';
+      const records = [
+        cleanTitle,
+        ...questions.map(q => [
+          sanitizeCompactField(q.question),
+          ...q.options.map(sanitizeCompactField),
+          String(q.correctIndex),
+          q.time === 20 ? '' : String(q.time)
+        ].join('\x1f'))
+      ];
+      const serialized = records.join('\x1e');
+      const bytes = new TextEncoder().encode(serialized);
       const compressed = await compressShareBytes(bytes);
       const encoded = bytesToBase64Url(compressed);
       const base = new URL(window.location.href);
@@ -2451,7 +2521,7 @@
     }
 
     function validateSharedQuizPayload(payload) {
-      if (!payload || payload.v !== SHARE_HASH_VERSION || !Array.isArray(payload.q)) {
+      if (!payload || (payload.v !== 1 && payload.v !== 2) || !Array.isArray(payload.q)) {
         throw new Error('Structure de quiz invalide.');
       }
 
@@ -2497,7 +2567,7 @@
       return { title, questions };
     }
 
-    async function decodeQuizSharePayload(encoded) {
+    async function decodeQuizSharePayload(encoded, version = null) {
       if (!encoded || encoded.length > 60000) {
         throw new Error('Lien trop volumineux.');
       }
@@ -2512,9 +2582,36 @@
         throw new Error('Lien trop volumineux.');
       }
 
+      const text = new TextDecoder().decode(raw);
+      const detectedVersion = version ?? (text.startsWith('{') ? 1 : 2);
+
       let payload;
       try {
-        payload = JSON.parse(new TextDecoder().decode(raw));
+        if (detectedVersion === 1) {
+          payload = JSON.parse(text);
+        } else if (detectedVersion === 2) {
+          const records = text.split('\x1e');
+          if (records.length < 2) {
+            throw new Error('Structure de quiz invalide.');
+          }
+          const title = records[0];
+          const rows = records.slice(1).map(rec => {
+            const fields = rec.split('\x1f');
+            if (fields.length !== 7) {
+              throw new Error('Structure de quiz invalide.');
+            }
+            const timeValue = fields[6] === '' ? 20 : Number(fields[6]);
+            return [
+              fields[0],
+              [fields[1], fields[2], fields[3], fields[4]],
+              Number(fields[5]),
+              timeValue
+            ];
+          });
+          payload = { v: 2, t: title, q: rows };
+        } else {
+          throw new Error('Version inconnue.');
+        }
       } catch (_) {
         throw new Error('Données de quiz illisibles.');
       }
@@ -2549,11 +2646,12 @@
 
       try {
         const match = hash.slice(1).match(/^v(\d+)=(.+)$/);
-        if (!match || Number(match[1]) !== SHARE_HASH_VERSION) {
+        const version = match ? Number(match[1]) : 0;
+        if (!match || (version !== 1 && version !== 2)) {
           throw new Error('Version ou format de lien inconnu.');
         }
 
-        const quiz = await decodeQuizSharePayload(match[2]);
+        const quiz = await decodeQuizSharePayload(match[2], version);
         applySharedQuizToEditor(quiz);
         saveEditorToStorage();
         renderQuizEditor();
@@ -2627,11 +2725,11 @@
       container.innerHTML = '';
       if (typeof QRCode !== 'function') return false;
 
-      const level = url.length > 1200 ? QRCode.CorrectLevel.L : QRCode.CorrectLevel.M;
+      const level = url.length > 250 ? QRCode.CorrectLevel.L : QRCode.CorrectLevel.M;
       new QRCode(container, {
         text: url,
-        width: 260,
-        height: 260,
+        width: 280,
+        height: 280,
         colorDark: '#05060f',
         colorLight: '#ffffff',
         correctLevel: level
@@ -2639,52 +2737,179 @@
       return true;
     }
 
+    const shareShortUrlCache = new Map();
+    const shareShortUrlPromiseCache = new Map();
+
+    async function fetchWithTimeout(url, timeoutMs) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        return await fetch(url, { signal: controller.signal, cache: 'no-store' });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    async function shortenShareUrl(longUrl) {
+      if (!longUrl) return null;
+      if (shareShortUrlCache.has(longUrl)) return shareShortUrlCache.get(longUrl);
+      if (!navigator.onLine) return null;
+      if (shareShortUrlPromiseCache.has(longUrl)) return shareShortUrlPromiseCache.get(longUrl);
+
+      const job = (async () => {
+        const encoded = encodeURIComponent(longUrl);
+
+        try {
+          const res = await fetchWithTimeout(`https://is.gd/create.php?format=json&url=${encoded}`, SHARE_SHORTENER_TIMEOUT_MS);
+          if (res.ok) {
+            const data = await res.json();
+            if (data && typeof data.shorturl === 'string' && /^https:\/\/is\.gd\/[A-Za-z0-9_-]+$/.test(data.shorturl)) {
+              shareShortUrlCache.set(longUrl, data.shorturl);
+              return data.shorturl;
+            }
+          }
+        } catch (_) {}
+
+        try {
+          const res = await fetchWithTimeout(`https://da.gd/s?url=${encoded}`, SHARE_SHORTENER_TIMEOUT_MS);
+          if (res.ok) {
+            const text = (await res.text()).trim();
+            if (/^https:\/\/da\.gd\/[A-Za-z0-9_-]+$/.test(text)) {
+              shareShortUrlCache.set(longUrl, text);
+              return text;
+            }
+          }
+        } catch (_) {}
+
+        return null;
+      })();
+
+      shareShortUrlPromiseCache.set(longUrl, job);
+      try {
+        return await job;
+      } finally {
+        shareShortUrlPromiseCache.delete(longUrl);
+      }
+    }
+
+    function renderShareModalContent(statusOverride = null) {
+      const activeUrl = (state.shareMode === 'short' && state.shareShortUrl)
+        ? state.shareShortUrl
+        : state.shareFullUrl;
+      const urlInput = document.getElementById('share-url-input');
+      const warning = document.getElementById('share-length-warning');
+      const qrFrame = document.getElementById('share-qr-frame');
+      const qrContainer = document.getElementById('share-qr-container');
+      const qrHint = document.getElementById('share-qr-hint');
+      const statusEl = document.getElementById('share-mode-status');
+      const toggleBtn = document.getElementById('btn-toggle-share-mode');
+
+      if (urlInput) urlInput.value = activeUrl;
+      resetShareCopyButtonState();
+
+      if (warning) {
+        warning.hidden = true;
+        warning.textContent = '';
+      }
+      if (qrContainer) qrContainer.innerHTML = '';
+      if (qrFrame) qrFrame.hidden = true;
+      if (qrHint) qrHint.hidden = true;
+
+      if (activeUrl.length > SHARE_MAX_URL_LENGTH && warning) {
+        warning.hidden = false;
+        warning.textContent = `Ce lien fait ${activeUrl.length} caractères. Il peut être trop long pour certaines messageries : préférez l'export CSV si le lien est tronqué.`;
+      }
+
+      let qrReady = false;
+      if (activeUrl && activeUrl.length <= SHARE_MAX_QR_LENGTH) {
+        try {
+          qrReady = generateShareQRCode(activeUrl);
+        } catch (_) {
+          qrReady = false;
+        }
+      }
+
+      if (qrReady) {
+        if (qrFrame) qrFrame.hidden = false;
+        if (qrHint) qrHint.hidden = false;
+      } else if (warning) {
+        warning.hidden = false;
+        const qrMsg = "Le QR code n'a pas pu être généré pour ce lien ; utilisez l'URL ou l'export CSV.";
+        warning.textContent = warning.textContent ? `${warning.textContent} ${qrMsg}` : qrMsg;
+      }
+
+      if (statusEl) {
+        if (statusOverride) {
+          statusEl.className = 'share-meta-status';
+          statusEl.textContent = statusOverride;
+        } else if (state.shareMode === 'short' && state.shareShortUrl) {
+          statusEl.className = 'share-meta-status is-short';
+          statusEl.textContent = `Lien court (${state.shareShortUrl.length} car.) — QR facile à scanner`;
+        } else {
+          statusEl.className = 'share-meta-status';
+          statusEl.textContent = `Lien autonome hors ligne (${state.shareFullUrl.length} car.)`;
+        }
+      }
+
+      if (toggleBtn) {
+        if (state.shareShortUrl) {
+          toggleBtn.hidden = false;
+          toggleBtn.textContent = state.shareMode === 'short'
+            ? 'Afficher le lien complet hors ligne'
+            : 'Revenir au lien court';
+        } else if (navigator.onLine && statusOverride === null) {
+          toggleBtn.hidden = false;
+          toggleBtn.textContent = 'Réessayer de raccourcir';
+        } else {
+          toggleBtn.hidden = true;
+        }
+      }
+    }
+
+    async function tryShortenCurrentShare(seq, fullUrl) {
+      const shortUrl = await shortenShareUrl(fullUrl);
+      const modal = document.getElementById('share-modal');
+      if (seq !== state.shareRequestSeq || !modal || modal.hidden || state.shareFullUrl !== fullUrl) {
+        return;
+      }
+      if (shortUrl) {
+        state.shareShortUrl = shortUrl;
+        state.shareMode = 'short';
+        renderShareModalContent();
+      } else {
+        renderShareModalContent();
+      }
+    }
+
+    async function toggleShareMode() {
+      if (!state.shareFullUrl) return;
+      if (state.shareShortUrl) {
+        state.shareMode = state.shareMode === 'short' ? 'full' : 'short';
+        renderShareModalContent();
+        return;
+      }
+      const seq = ++state.shareRequestSeq;
+      renderShareModalContent('Raccourcissement du lien…');
+      await tryShortenCurrentShare(seq, state.shareFullUrl);
+    }
+
     async function openShareModal() {
       try {
         const data = getShareableQuizOrThrow();
-        const url = await buildQuizShareUrl(data.title, data.questions);
-        const urlInput = document.getElementById('share-url-input');
-        const warning = document.getElementById('share-length-warning');
-        const qrFrame = document.getElementById('share-qr-frame');
-        const qrContainer = document.getElementById('share-qr-container');
-        const qrHint = document.getElementById('share-qr-hint');
+        const fullUrl = await buildQuizShareUrl(data.title, data.questions);
+        const seq = ++state.shareRequestSeq;
 
-        if (urlInput) urlInput.value = url;
-        resetShareCopyButtonState();
-        if (warning) {
-          warning.hidden = true;
-          warning.textContent = '';
-        }
-        if (qrContainer) qrContainer.innerHTML = '';
-        if (qrFrame) qrFrame.hidden = true;
-        if (qrHint) qrHint.hidden = true;
+        state.shareFullUrl = fullUrl;
+        state.shareShortUrl = shareShortUrlCache.get(fullUrl) || '';
+        state.shareMode = state.shareShortUrl ? 'short' : 'full';
 
-        if (url.length > SHARE_MAX_URL_LENGTH) {
-          if (warning) {
-            warning.hidden = false;
-            warning.textContent = `Ce lien fait ${url.length} caractères. Il peut être trop long pour certaines messageries : préférez l'export CSV si le lien est tronqué.`;
-          }
-        }
-
-        let qrReady = false;
-        if (url.length <= SHARE_MAX_QR_LENGTH) {
-          try {
-            qrReady = generateShareQRCode(url);
-          } catch (err) {
-            qrReady = false;
-          }
-        }
-
-        if (qrReady) {
-          if (qrFrame) qrFrame.hidden = false;
-          if (qrHint) qrHint.hidden = false;
-        } else if (warning) {
-          warning.hidden = false;
-          const qrMsg = "Le QR code n'a pas pu être généré pour ce lien ; utilisez l'URL ou l'export CSV.";
-          warning.textContent = warning.textContent ? `${warning.textContent} ${qrMsg}` : qrMsg;
-        }
-
+        const pendingShorten = !state.shareShortUrl && navigator.onLine;
+        renderShareModalContent(pendingShorten ? 'Raccourcissement automatique du lien…' : null);
         setShareModalOpen(true);
+
+        if (pendingShorten) {
+          tryShortenCurrentShare(seq, fullUrl);
+        }
       } catch (err) {
         showToast(err.message || "Impossible de générer le lien de partage.", true);
       }
@@ -2772,22 +2997,38 @@
     }
 
     function cleanupNetwork() {
+      state.networkEpoch++;
       stopQrScanner();
       clearInterval(state.timerInterval);
       clearInterval(state.hostHeartbeatInterval);
       clearInterval(state.playerTimerInterval);
       clearInterval(state.playerHeartbeatInterval);
       clearTimeout(state.joinTimeout);
+      clearTimeout(state.webrtcFallbackTimer);
+      state.webrtcFallbackTimer = null;
+      state.relayFallbackRunning = false;
 
       if (state.hostConn) {
-        try { state.hostConn.close(); } catch (_) {}
+        const oldHostConn = state.hostConn;
         state.hostConn = null;
+        try { oldHostConn.close(); } catch (_) {}
       }
+      if (state.relayClient) {
+        const oldRelay = state.relayClient;
+        state.relayClient = null;
+        try { oldRelay.close(); } catch (_) {}
+      }
+      for (const rc of state.relayConns.values()) {
+        rc.open = false;
+      }
+      state.relayConns.clear();
       if (state.peer) {
-        try { state.peer.destroy(); } catch (_) {}
+        const oldPeer = state.peer;
         state.peer = null;
+        try { oldPeer.destroy(); } catch (_) {}
       }
       state.players.clear();
+      state.transport = null;
       state.role = null;
       state.phase = 'lobby';
     }
@@ -3335,8 +3576,290 @@
       }
     }
 
+    // ============================================================================
+    // RELAIS WEBSOCKET (MQTT SUR WSS) — SECOURS GRATUIT ANTI-BLOCAGE WI-FI / NAT
+    // ============================================================================
+    function mqttEncodeString(str) {
+      const bytes = new TextEncoder().encode(String(str || ''));
+      const out = new Uint8Array(2 + bytes.length);
+      out[0] = (bytes.length >> 8) & 0xff;
+      out[1] = bytes.length & 0xff;
+      out.set(bytes, 2);
+      return out;
+    }
+
+    function mqttEncodeRemainingLength(len) {
+      const bytes = [];
+      let n = len;
+      do {
+        let digit = n % 128;
+        n = Math.floor(n / 128);
+        if (n > 0) digit |= 0x80;
+        bytes.push(digit);
+      } while (n > 0);
+      return new Uint8Array(bytes);
+    }
+
+    function mqttConcatBytes(...parts) {
+      const total = parts.reduce((sum, part) => sum + part.length, 0);
+      const out = new Uint8Array(total);
+      let offset = 0;
+      for (const part of parts) {
+        out.set(part, offset);
+        offset += part.length;
+      }
+      return out;
+    }
+
+    function mqttBuildConnect(clientId) {
+      const body = mqttConcatBytes(
+        mqttEncodeString('MQTT'),
+        new Uint8Array([4, 2, 0, 45]),
+        mqttEncodeString(clientId)
+      );
+      return mqttConcatBytes(new Uint8Array([0x10]), mqttEncodeRemainingLength(body.length), body);
+    }
+
+    function mqttBuildSubscribe(packetId, topic) {
+      const body = mqttConcatBytes(
+        new Uint8Array([(packetId >> 8) & 0xff, packetId & 0xff]),
+        mqttEncodeString(topic),
+        new Uint8Array([0])
+      );
+      return mqttConcatBytes(new Uint8Array([0x82]), mqttEncodeRemainingLength(body.length), body);
+    }
+
+    function mqttBuildPublish(topic, textPayload) {
+      const body = mqttConcatBytes(
+        mqttEncodeString(topic),
+        new TextEncoder().encode(textPayload)
+      );
+      return mqttConcatBytes(new Uint8Array([0x30]), mqttEncodeRemainingLength(body.length), body);
+    }
+
+    function connectMqttBroker(brokerUrl, { onMessage, onClose } = {}) {
+      return new Promise((resolve) => {
+        let ws;
+        let settled = false;
+        let pingInterval = null;
+        let rxBuffer = new Uint8Array(0);
+        let nextPacketId = 1;
+        const decoder = new TextDecoder();
+
+        const finish = (client) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(connectTimer);
+          resolve(client);
+        };
+
+        const cleanupSocket = () => {
+          clearInterval(pingInterval);
+          pingInterval = null;
+        };
+
+        const connectTimer = setTimeout(() => {
+          cleanupSocket();
+          try { if (ws) ws.close(); } catch (_) {}
+          finish(null);
+        }, 4000);
+
+        try {
+          ws = new WebSocket(brokerUrl, ['mqtt']);
+          ws.binaryType = 'arraybuffer';
+        } catch (_) {
+          finish(null);
+          return;
+        }
+
+        const client = {
+          url: brokerUrl,
+          isOpen() {
+            return !!ws && ws.readyState === WebSocket.OPEN;
+          },
+          subscribe(topic) {
+            if (!this.isOpen()) return false;
+            const pid = (nextPacketId++ % 65000) + 1;
+            ws.send(mqttBuildSubscribe(pid, topic));
+            return true;
+          },
+          publish(topic, textPayload) {
+            if (!this.isOpen()) return false;
+            ws.send(mqttBuildPublish(topic, textPayload));
+            return true;
+          },
+          close() {
+            cleanupSocket();
+            try { ws.close(); } catch (_) {}
+          }
+        };
+
+        const drainPackets = () => {
+          while (rxBuffer.length >= 2) {
+            const firstByte = rxBuffer[0];
+            let multiplier = 1;
+            let remLen = 0;
+            let headerLen = 1;
+            let completeLen = false;
+
+            for (let i = 1; i < rxBuffer.length && i <= 4; i++) {
+              const encodedByte = rxBuffer[i];
+              remLen += (encodedByte & 127) * multiplier;
+              headerLen = i + 1;
+              if ((encodedByte & 128) === 0) {
+                completeLen = true;
+                break;
+              }
+              multiplier *= 128;
+            }
+
+            if (!completeLen || rxBuffer.length < headerLen + remLen) break;
+
+            const body = rxBuffer.subarray(headerLen, headerLen + remLen);
+            rxBuffer = rxBuffer.subarray(headerLen + remLen);
+            const packetType = firstByte >> 4;
+
+            if (packetType === 2) {
+              if (body.length >= 2 && body[1] === 0) {
+                pingInterval = setInterval(() => {
+                  if (ws.readyState === WebSocket.OPEN) {
+                    try { ws.send(new Uint8Array([0xc0, 0x00])); } catch (_) {}
+                  }
+                }, 25000);
+                finish(client);
+              } else {
+                cleanupSocket();
+                try { ws.close(); } catch (_) {}
+                finish(null);
+              }
+            } else if (packetType === 3 && body.length >= 2) {
+              const topicLen = (body[0] << 8) | body[1];
+              if (body.length >= 2 + topicLen) {
+                const topic = decoder.decode(body.subarray(2, 2 + topicLen));
+                let payloadOffset = 2 + topicLen;
+                if ((firstByte & 0x06) !== 0) payloadOffset += 2;
+                if (payloadOffset <= body.length) {
+                  const text = decoder.decode(body.subarray(payloadOffset));
+                  if (typeof onMessage === 'function') onMessage(topic, text);
+                }
+              }
+            }
+          }
+        };
+
+        ws.onopen = () => {
+          const cid = 'pq-' + Math.random().toString(36).slice(2, 11);
+          try {
+            ws.send(mqttBuildConnect(cid));
+          } catch (_) {
+            cleanupSocket();
+            finish(null);
+          }
+        };
+
+        ws.onmessage = (ev) => {
+          const chunk = ev.data instanceof ArrayBuffer
+            ? new Uint8Array(ev.data)
+            : new Uint8Array(0);
+          if (chunk.length === 0) return;
+          rxBuffer = mqttConcatBytes(rxBuffer, chunk);
+          drainPackets();
+        };
+
+        ws.onerror = () => {
+          if (!settled) {
+            cleanupSocket();
+            finish(null);
+          }
+        };
+
+        ws.onclose = () => {
+          cleanupSocket();
+          if (!settled) {
+            finish(null);
+          } else if (typeof onClose === 'function') {
+            onClose();
+          }
+        };
+      });
+    }
+
+    async function connectAnyRelayBroker(callbacks, startIndex = 0, epochCheck = null) {
+      for (let i = startIndex; i < RELAY_BROKERS.length; i++) {
+        if (epochCheck && !epochCheck()) return null;
+        const client = await connectMqttBroker(RELAY_BROKERS[i], callbacks);
+        if (client) {
+          if (epochCheck && !epochCheck()) {
+            client.close();
+            return null;
+          }
+          return { client, brokerIndex: i };
+        }
+      }
+      return null;
+    }
+
+    async function initHostRelay(roomCode, epoch) {
+      const isCurrent = () => epoch === state.networkEpoch && state.role === 'host' && state.roomCode === roomCode;
+      const connected = await connectAnyRelayBroker({
+        onMessage: (_topic, rawText) => {
+          if (!isCurrent()) return;
+          let envelope;
+          try {
+            envelope = JSON.parse(rawText);
+          } catch (_) {
+            return;
+          }
+          if (!envelope || typeof envelope.from !== 'string' || envelope.from.length > 64 || !envelope.data || typeof envelope.data !== 'object') {
+            return;
+          }
+          const senderId = envelope.from.replace(/[^a-zA-Z0-9_-]/g, '');
+          if (!senderId) return;
+
+          let virtualConn = state.relayConns.get(senderId);
+          if (!virtualConn || !virtualConn.open) {
+            virtualConn = {
+              open: true,
+              peer: 'relay-' + senderId,
+              transport: 'relay',
+              send(payload) {
+                if (this.open && state.relayClient && state.relayClient.isOpen()) {
+                  state.relayClient.publish(`${RELAY_TOPIC_PREFIX}${roomCode}/p/${senderId}`, JSON.stringify(payload));
+                }
+              },
+              close() {
+                this.open = false;
+              }
+            };
+            state.relayConns.set(senderId, virtualConn);
+          }
+          handlePlayerMessage(virtualConn, envelope.data);
+        },
+        onClose: () => {
+          if (!isCurrent()) return;
+          state.relayClient = null;
+          setTimeout(() => {
+            if (isCurrent()) initHostRelay(roomCode, epoch);
+          }, 2000);
+        }
+      }, 0, isCurrent);
+
+      if (!connected || !isCurrent()) return;
+
+      state.relayClient = connected.client;
+      state.relayClient.subscribe(`${RELAY_TOPIC_PREFIX}${roomCode}/host`);
+
+      const labelEl = document.getElementById('network-label');
+      const peerOpen = state.peer && !state.peer.destroyed && state.peer.open;
+      if (!peerOpen && labelEl && !labelEl.textContent.includes('Salon ouvert')) {
+        setNetworkStatus('online', `Salon ouvert (Relais) • ${roomCode}`);
+        startHostHeartbeat();
+      }
+    }
+
     function initHost(forcedCode = null) {
       cleanupNetwork();
+      const epoch = state.networkEpoch;
       state.role = 'host';
       state.roomCode = forcedCode || generateRoomCode();
       state.phase = 'lobby';
@@ -3353,12 +3876,14 @@
       renderHostPlayers();
       showView('view-host-lobby');
 
-      setNetworkStatus('connecting', 'Initialisation P2P...');
-      const hostPeerId = PEER_PREFIX + state.roomCode;
+      setNetworkStatus('connecting', 'Initialisation P2P & Relais...');
+      initHostRelay(state.roomCode, epoch);
 
+      const hostPeerId = PEER_PREFIX + state.roomCode;
       state.peer = new Peer(hostPeerId, PEER_CONFIG);
 
       state.peer.on('open', () => {
+        if (epoch !== state.networkEpoch || state.role !== 'host') return;
         setNetworkStatus('online', `Salon ouvert • ${state.roomCode}`);
         startHostHeartbeat();
       });
@@ -3370,23 +3895,31 @@
       });
 
       state.peer.on('disconnected', () => {
-        setNetworkStatus('connecting', 'Reconnexion signalisation...');
+        if (epoch !== state.networkEpoch || state.role !== 'host') return;
+        if (!state.relayClient || !state.relayClient.isOpen()) {
+          setNetworkStatus('connecting', 'Reconnexion signalisation...');
+        }
         if (state.peer && !state.peer.destroyed) {
           try { state.peer.reconnect(); } catch (_) {}
         }
       });
 
       state.peer.on('error', (err) => {
+        if (epoch !== state.networkEpoch || state.role !== 'host') return;
         console.error('[PeerQuizz P2P] Erreur PeerJS Hôte:', err);
         if (err.type === 'unavailable-id') {
           showToast('Code déjà occupé, génération d’un nouveau salon...');
           initHost(generateRoomCode());
           return;
         }
+        if (state.relayClient && state.relayClient.isOpen()) {
+          setNetworkStatus('online', `Salon ouvert (Relais) • ${state.roomCode}`);
+          return;
+        }
         setNetworkStatus('error', 'Serveur PeerJS injoignable — Nouvelle tentative...');
         showToast("Serveur PeerJS temporairement indisponible. Nouvelle tentative...", true);
         setTimeout(() => {
-          if (state.role === 'host' && state.peer && !state.peer.destroyed && state.peer.disconnected) {
+          if (epoch === state.networkEpoch && state.role === 'host' && state.peer && !state.peer.destroyed && state.peer.disconnected) {
             try { state.peer.reconnect(); } catch (_) {}
           }
         }, 2500);
@@ -3535,7 +4068,7 @@
 
     function handlePlayerDisconnect(conn) {
       for (const p of state.players.values()) {
-        if (p.conn === conn || p.peerId === conn.peer) {
+        if (p.conn === conn) {
           p.connected = false;
           renderHostPlayers();
           broadcastRoster();
@@ -3949,6 +4482,131 @@
       spinner.hidden = !showSpinner;
     }
 
+    async function startPlayerRelayFallback(cleanCode, epoch) {
+      if (epoch !== state.networkEpoch || state.role !== 'player' || state.transport || state.relayFallbackRunning) {
+        return;
+      }
+      state.relayFallbackRunning = true;
+      const isCurrent = () => epoch === state.networkEpoch && state.role === 'player' && state.transport !== 'webrtc';
+
+      setClientLog('2/3 Wi-Fi restrictif détecté — bascule sur le relais sécurisé...', true);
+      setNetworkStatus('connecting', 'Connexion par relais...');
+
+      const hostTopic = `${RELAY_TOPIC_PREFIX}${cleanCode}/host`;
+      const playerTopic = `${RELAY_TOPIC_PREFIX}${cleanCode}/p/${state.playerUid}`;
+      const submitBtn = document.getElementById('btn-join-submit');
+      const retryBtn = document.getElementById('btn-retry-join');
+
+      for (let idx = 0; idx < RELAY_BROKERS.length; idx++) {
+        if (!isCurrent()) break;
+
+        let activeConn = null;
+        let firstReplyTimer = null;
+        let resolvedFirst = false;
+
+        const firstReplyPromise = new Promise((resolveFirst) => {
+          connectMqttBroker(RELAY_BROKERS[idx], {
+            onMessage: (_topic, rawText) => {
+              if (!isCurrent()) return;
+              let msg;
+              try {
+                msg = JSON.parse(rawText);
+              } catch (_) {
+                return;
+              }
+
+              if (!resolvedFirst) {
+                resolvedFirst = true;
+                clearTimeout(firstReplyTimer);
+                state.transport = 'relay';
+                state.relayFallbackRunning = false;
+                clearTimeout(state.joinTimeout);
+                clearTimeout(state.webrtcFallbackTimer);
+                state.hostConn = activeConn;
+
+                if (state.peer) {
+                  const oldPeer = state.peer;
+                  state.peer = null;
+                  try { oldPeer.destroy(); } catch (_) {}
+                }
+
+                setClientLog('3/3 Connecté via relais sécurisé !', true);
+                setNetworkStatus('online', `Connecté (Relais) • ${cleanCode}`);
+                startClientHeartbeat();
+                resolveFirst(true);
+              }
+
+              handleHostMessage(msg);
+            },
+            onClose: () => {
+              clearTimeout(firstReplyTimer);
+              if (!resolvedFirst) {
+                resolveFirst(false);
+                return;
+              }
+              if (epoch === state.networkEpoch && state.role === 'player' && state.transport === 'relay') {
+                clearInterval(state.playerHeartbeatInterval);
+                if (activeConn) activeConn.open = false;
+                setNetworkStatus('error', 'Déconnecté du salon');
+                showToast("Connexion avec le salon perdue.", true);
+                submitBtn.disabled = false;
+                retryBtn.hidden = false;
+              }
+            }
+          }).then((client) => {
+            if (!client) {
+              resolveFirst(false);
+              return;
+            }
+            if (!isCurrent()) {
+              client.close();
+              resolveFirst(false);
+              return;
+            }
+
+            state.relayClient = client;
+            activeConn = {
+              open: true,
+              transport: 'relay',
+              send(payload) {
+                if (this.open && client.isOpen()) {
+                  client.publish(hostTopic, JSON.stringify({ from: state.playerUid, data: payload }));
+                }
+              },
+              close() {
+                this.open = false;
+                client.close();
+              }
+            };
+
+            client.subscribe(playerTopic);
+            setTimeout(() => {
+              if (isCurrent() && !resolvedFirst && client.isOpen()) {
+                activeConn.send({
+                  type: 'JOIN',
+                  uid: state.playerUid,
+                  name: state.playerName
+                });
+              }
+            }, 120);
+
+            firstReplyTimer = setTimeout(() => {
+              if (!resolvedFirst) {
+                try { client.close(); } catch (_) {}
+                if (state.relayClient === client) state.relayClient = null;
+                resolveFirst(false);
+              }
+            }, 2500);
+          });
+        });
+
+        const connectedOk = await firstReplyPromise;
+        if (connectedOk) return;
+      }
+
+      state.relayFallbackRunning = false;
+    }
+
     function joinRoomAsPlayer(rawCode, playerName) {
       const cleanCode = normalizeRoomCode(rawCode);
       if (!/^PQ-\d{4}$/.test(cleanCode)) {
@@ -3963,6 +4621,7 @@
       }
 
       cleanupNetwork();
+      const epoch = state.networkEpoch;
       state.role = 'player';
       state.roomCode = cleanCode;
       state.playerName = cleanName;
@@ -3976,9 +4635,8 @@
       setNetworkStatus('connecting', 'Connexion P2P...');
       setClientLog('1/3 Initialisation WebRTC...', true);
 
-      state.peer = new Peer(PEER_CONFIG);
-
       state.joinTimeout = setTimeout(() => {
+        if (epoch !== state.networkEpoch) return;
         if (!state.hostConn || !state.hostConn.open) {
           setNetworkStatus('error', 'Délai dépassé');
           setClientLog(`Salon ${cleanCode} introuvable ou inaccessible.`, false);
@@ -3986,22 +4644,58 @@
           retryBtn.hidden = false;
           showToast("Impossible de joindre l'hôte. Vérifiez le code.", true);
         }
-      }, 9000);
+      }, 15000);
+
+      state.webrtcFallbackTimer = setTimeout(() => {
+        startPlayerRelayFallback(cleanCode, epoch);
+      }, WEBRTC_FALLBACK_MS);
+
+      try {
+        state.peer = new Peer(PEER_CONFIG);
+      } catch (_) {
+        startPlayerRelayFallback(cleanCode, epoch);
+        return;
+      }
 
       state.peer.on('open', () => {
+        if (epoch !== state.networkEpoch || state.role !== 'player' || state.transport === 'relay') return;
         setClientLog(`2/3 Recherche du salon ${cleanCode}...`, true);
         const hostPeerId = PEER_PREFIX + cleanCode;
 
-        const conn = state.peer.connect(hostPeerId, {
-          reliable: true,
-          serialization: 'json'
-        });
+        let conn;
+        try {
+          conn = state.peer.connect(hostPeerId, {
+            reliable: true,
+            serialization: 'json'
+          });
+        } catch (_) {
+          startPlayerRelayFallback(cleanCode, epoch);
+          return;
+        }
         state.hostConn = conn;
 
+        if (conn.peerConnection) {
+          conn.peerConnection.addEventListener('iceconnectionstatechange', () => {
+            if (conn.peerConnection && conn.peerConnection.iceConnectionState === 'failed' && !state.transport) {
+              startPlayerRelayFallback(cleanCode, epoch);
+            }
+          });
+        }
+
         conn.on('open', () => {
+          if (epoch !== state.networkEpoch || state.transport === 'relay') {
+            try { conn.close(); } catch (_) {}
+            return;
+          }
+          state.transport = 'webrtc';
           clearTimeout(state.joinTimeout);
+          clearTimeout(state.webrtcFallbackTimer);
+          if (state.relayClient) {
+            try { state.relayClient.close(); } catch (_) {}
+            state.relayClient = null;
+          }
           setClientLog('3/3 Canal P2P ouvert ! Synchronisation...', true);
-          setNetworkStatus('online', `Connecté • ${cleanCode}`);
+          setNetworkStatus('online', `Connecté (P2P) • ${cleanCode}`);
 
           safeSend(conn, {
             type: 'JOIN',
@@ -4012,9 +4706,12 @@
           startClientHeartbeat();
         });
 
-        conn.on('data', (data) => handleHostMessage(data));
+        conn.on('data', (data) => {
+          if (state.hostConn === conn) handleHostMessage(data);
+        });
 
         conn.on('close', () => {
+          if (epoch !== state.networkEpoch || state.hostConn !== conn || state.transport === 'relay') return;
           clearInterval(state.playerHeartbeatInterval);
           setNetworkStatus('error', 'Déconnecté du salon');
           showToast("Connexion avec le salon perdue.", true);
@@ -4024,10 +4721,12 @@
 
         conn.on('error', (err) => {
           console.error('[PeerQuizz P2P] Erreur DataConnection:', err);
+          if (!state.transport) startPlayerRelayFallback(cleanCode, epoch);
         });
       });
 
       state.peer.on('disconnected', () => {
+        if (epoch !== state.networkEpoch || state.transport === 'relay') return;
         if (state.peer && !state.peer.destroyed) {
           setNetworkStatus('connecting', 'Reconnexion P2P...');
           try { state.peer.reconnect(); } catch (_) {}
@@ -4035,17 +4734,11 @@
       });
 
       state.peer.on('error', (err) => {
-        clearTimeout(state.joinTimeout);
+        if (epoch !== state.networkEpoch || state.role !== 'player' || state.transport === 'relay') return;
         console.error('[PeerQuizz P2P] Erreur PeerJS Client:', err);
-        const isPeerUnavailable = err.type === 'peer-unavailable';
-        const statusMsg = isPeerUnavailable
-          ? `Salon ${cleanCode} introuvable`
-          : 'Serveur PeerJS injoignable';
-        setNetworkStatus('error', statusMsg);
-        setClientLog(isPeerUnavailable ? `Aucun hôte actif pour ${cleanCode}.` : `Erreur réseau (${err.type}).`, false);
-        submitBtn.disabled = false;
-        retryBtn.hidden = false;
-        showToast(isPeerUnavailable ? `Le salon ${cleanCode} n'existe pas ou est fermé.` : "Erreur de connexion P2P.", true);
+        if (!state.transport) {
+          startPlayerRelayFallback(cleanCode, epoch);
+        }
       });
     }
 
@@ -4564,6 +5257,7 @@
       document.getElementById('btn-editor-share').addEventListener('click', openShareModal);
       document.getElementById('btn-close-share-modal').addEventListener('click', () => setShareModalOpen(false));
       document.getElementById('btn-copy-share-url').addEventListener('click', copyShareUrl);
+      document.getElementById('btn-toggle-share-mode').addEventListener('click', toggleShareMode);
       document.getElementById('share-url-input').addEventListener('click', (e) => e.target.select());
       document.getElementById('share-modal').addEventListener('click', (e) => {
         if (e.target === e.currentTarget) setShareModalOpen(false);
