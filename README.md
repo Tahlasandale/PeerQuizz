@@ -1,5 +1,7 @@
 # PeerQuizz
 
+**Démo en ligne :** <https://tahlasandale.github.io/PeerQuizz/>
+
 Quiz multijoueur P2P (WebRTC) dans un seul fichier HTML : l'hôte ouvre un salon, les joueurs le rejoignent via un code ou un QR Code, et tout le monde joue sans serveur applicatif.
 
 ## Lancer le projet
