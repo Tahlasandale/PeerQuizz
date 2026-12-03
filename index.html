@@ -2,20 +2,28 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>NeoQuiz P2P — Quiz Multijoueur WebRTC, QR Code & Éditeur IA</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="PeerQuizz — quiz multijoueur P2P en WebRTC, sans serveur, avec QR Code, éditeur intégré et générateur de prompts IA." />
+  <meta name="theme-color" content="#060710" />
+  <meta name="application-name" content="PeerQuizz" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="PeerQuizz" />
+  <title>PeerQuizz P2P — Quiz Multijoueur WebRTC, QR Code & Éditeur IA</title>
 
-  <!-- Police moderne Inter -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <!-- PWA -->
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <link rel="icon" href="icons/icon-192.png" sizes="192x192" type="image/png" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
 
-  <!-- PeerJS via CDN public pour le réseau WebRTC P2P -->
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <!-- QRCodeJS via CDN public pour le partage instantané sur mobile -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-  <!-- jsQR via CDN public pour scanner le QR Code via caméra côté joueur -->
-  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+  <!-- Police Inter servie localement (fonctionne hors ligne) -->
+  <link rel="stylesheet" href="vendor/fonts/inter.css" />
+
+  <!-- Dépendances servies localement pour fonctionner hors ligne -->
+  <script src="vendor/peerjs.min.js"></script>
+  <script src="vendor/qrcode.min.js"></script>
+  <script src="vendor/jsQR.min.js"></script>
 
   <style>
     /* ==========================================================================
@@ -1113,6 +1121,17 @@
       filter: brightness(1.08);
     }
 
+    .answer-btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    button:focus-visible,
+    .brand:focus-visible {
+      outline: 3px solid var(--neon-cyan);
+      outline-offset: 3px;
+    }
+
     .answer-btn.correct-reveal {
       border-color: #ffffff;
       box-shadow: 0 0 28px var(--neon-green);
@@ -1327,8 +1346,8 @@
       <button type="button" id="btn-universal-home" class="btn btn-glass btn-sm" hidden title="Revenir à l'écran d'accueil">
         ← Accueil
       </button>
-      <div class="brand" id="btn-home-reset" title="Retour à l'accueil">
-        <span>⚡ NeoQuiz</span>
+      <div class="brand" id="btn-home-reset" role="button" tabindex="0" aria-label="Retour à l'accueil" title="Retour à l'accueil">
+        <span>⚡ PeerQuizz</span>
         <span class="brand-badge">P2P</span>
       </div>
     </div>
@@ -1344,7 +1363,7 @@
          ====================================================================== -->
     <section id="view-home" class="view active">
       <div class="home-hero">
-        <h1>NeoQuiz P2P</h1>
+        <h1>PeerQuizz P2P</h1>
         <p style="color: var(--text-muted); margin-top: 0.75rem; font-size: 1.05rem;">
           Quiz multijoueur instantané en WebRTC sans serveur, avec QR Code, éditeur intégré et générateur de prompts IA.
         </p>
@@ -1365,6 +1384,10 @@
             <span>Créer un quiz</span>
           </button>
         </div>
+
+        <button type="button" id="btn-install-pwa" class="btn btn-glass btn-sm" hidden style="margin-top: 1.35rem;">
+          📲 Installer l'application
+        </button>
       </div>
     </section>
 
@@ -1432,7 +1455,7 @@
         <!-- ONGLET 2 : GÉNÉRATEUR DE PROMPTS IA -->
         <div id="creator-panel-prompt" hidden>
           <p style="color: var(--text-muted); font-size: 0.92rem; margin-bottom: 1.1rem;">
-            Configurez les paramètres ci-dessous pour générer un prompt prêt à coller dans ChatGPT, Claude ou Gemini. L'IA produira un tableau CSV directement importable dans NeoQuiz P2P.
+            Configurez les paramètres ci-dessous pour générer un prompt prêt à coller dans ChatGPT, Claude ou Gemini. L'IA produira un tableau CSV directement importable dans PeerQuizz P2P.
           </p>
 
           <div class="prompt-grid">
@@ -1504,7 +1527,7 @@
           <div class="input-group">
             <label for="input-room-code">Code du salon</label>
             <div class="code-row">
-              <input type="text" id="input-room-code" class="code-input" placeholder="NEO-4829" maxlength="8" autocomplete="off" required />
+              <input type="text" id="input-room-code" class="code-input" placeholder="PQ-4829" maxlength="8" autocomplete="off" required />
               <button type="button" id="btn-open-scanner" class="btn btn-primary btn-sm" title="Scanner le QR Code de l'hôte">
                 📷 Scanner QR
               </button>
@@ -1571,7 +1594,7 @@
             <div class="qr-wrapper" id="qrcode-container" title="Scannez avec l'appareil photo du téléphone"></div>
             <div class="share-details">
               <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; font-weight: 700;">Code Salon</div>
-              <div class="room-code-value" id="host-room-code">NEO-0000</div>
+              <div class="room-code-value" id="host-room-code">PQ-0000</div>
               <div class="share-buttons-row">
                 <button type="button" id="btn-copy-link" class="btn btn-primary btn-sm">
                   🔗 Copier le lien
@@ -1715,7 +1738,7 @@
     <section id="view-player-lobby" class="view">
       <div class="glass-card text-center" style="max-width: 540px; margin: 0 auto;">
         <div style="font-size: 2.8rem; margin-bottom: 0.6rem;">🛸</div>
-        <h2>Salon <span style="color: var(--neon-cyan);" id="player-room-display">NEO-0000</span></h2>
+        <h2>Salon <span style="color: var(--neon-cyan);" id="player-room-display">PQ-0000</span></h2>
         <p style="color: var(--text-muted); margin-bottom: 1.35rem;">
           Connecté en P2P ! Préparez-vous <strong style="color: #fff;" id="player-name-display">Joueur</strong>, l'hôte va lancer la partie.
         </p>
@@ -1776,7 +1799,7 @@
     </section>
   </main>
 
-  <div id="toast-container"></div>
+  <div id="toast-container" aria-live="polite" aria-atomic="true"></div>
 
   <!-- Modal de confirmation pour quitter une session active (strictement masquée au démarrage) -->
   <div id="confirm-modal" class="modal-overlay hidden" hidden role="dialog" aria-modal="true">
@@ -1796,12 +1819,12 @@
   <script>
     /**
      * ============================================================================
-     * NEOQUIZ P2P — ARCHITECTURE WEBRTC ROBUSTE + STUDIO CRÉATION & PROMPT IA
+     * PEERQUIZZ P2P — ARCHITECTURE WEBRTC ROBUSTE + STUDIO CRÉATION & PROMPT IA
      * ============================================================================
      */
 
-    const PEER_PREFIX = 'neoquiz-p2p-v3-';
-    const EDITOR_STORAGE_KEY = 'neoquiz_studio_draft_v1';
+    const PEER_PREFIX = 'peerquizz-p2p-v1-';
+    const EDITOR_STORAGE_KEY = 'peerquizz_studio_draft_v1';
 
     // Configuration ICE / STUN multi-fournisseurs pour traverser les NAT mobiles (4G/5G/Wi-Fi)
     const PEER_CONFIG = {
@@ -1829,7 +1852,7 @@
 
     const DEFAULT_QUIZ = [
       {
-        question: "Quelle technologie permet à NeoQuiz de fonctionner sans aucun serveur central ?",
+        question: "Quelle technologie permet à PeerQuizz de fonctionner sans aucun serveur central ?",
         options: ["WebRTC (Peer-to-Peer)", "FTP Séquentiel", "Base SQL distante", "Minitel 2.0"],
         correctIndex: 0,
         time: 20
@@ -1862,10 +1885,10 @@
 
     // Identifiant persistant par onglet pour préserver le score en cas de reconnexion mobile
     function getPersistentPlayerId() {
-      let pid = sessionStorage.getItem('neoquiz_player_uid');
+      let pid = sessionStorage.getItem('peerquizz_player_uid');
       if (!pid) {
         pid = 'uid-' + Math.random().toString(36).substring(2, 10) + '-' + Date.now().toString(36);
-        sessionStorage.setItem('neoquiz_player_uid', pid);
+        sessionStorage.setItem('peerquizz_player_uid', pid);
       }
       return pid;
     }
@@ -1880,7 +1903,7 @@
       inviteUrl: '',
 
       // Hôte
-      quizTitle: 'Quiz Démo NeoQuiz',
+      quizTitle: 'Quiz Démo PeerQuizz',
       quiz: [...DEFAULT_QUIZ],
       players: new Map(),
       currentQuestionIndex: -1,
@@ -1926,6 +1949,7 @@
       if (isOpen) {
         modal.hidden = false;
         modal.classList.remove('hidden');
+        setTimeout(() => document.getElementById('btn-cancel-leave')?.focus(), 30);
       } else {
         modal.hidden = true;
         modal.classList.add('hidden');
@@ -1967,31 +1991,63 @@
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
     }
 
-    function copyTextToClipboard(text, successMsg) {
+    function safeColor(color) {
+      return /^#[0-9a-f]{6}$/i.test(String(color || '')) ? color : '#00f5d4';
+    }
+
+    async function copyTextToClipboard(text, successMsg) {
+      const value = String(text ?? '');
+      if (navigator.clipboard && window.isSecureContext) {
+        try {
+          await navigator.clipboard.writeText(value);
+          showToast(successMsg);
+          return true;
+        } catch (_) {
+          // On retombe sur l'ancienne méthode ci-dessous.
+        }
+      }
+
       const tempInput = document.createElement('textarea');
-      tempInput.value = text;
+      tempInput.value = value;
+      tempInput.setAttribute('readonly', '');
       tempInput.style.position = 'fixed';
       tempInput.style.opacity = '0';
       document.body.appendChild(tempInput);
       tempInput.select();
-      document.execCommand('copy');
+      let copied = false;
+      try {
+        copied = document.execCommand('copy');
+      } catch (_) {}
       document.body.removeChild(tempInput);
-      showToast(successMsg);
+
+      showToast(
+        copied ? successMsg : "Impossible de copier automatiquement. Sélectionnez le texte manuellement.",
+        !copied
+      );
+      return copied;
     }
 
     function normalizeRoomCode(raw) {
       const cleaned = String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-      if (/^\d{4}$/.test(cleaned)) return `NEO-${cleaned}`;
-      if (/^NEO\d{4}$/.test(cleaned)) return `NEO-${cleaned.slice(3)}`;
+      if (/^\d{4}$/.test(cleaned)) return `PQ-${cleaned}`;
+      if (/^PQ\d{4}$/.test(cleaned)) return `PQ-${cleaned.slice(2)}`;
       return String(raw || '').trim().toUpperCase();
     }
 
     function generateRoomCode() {
-      const num = Math.floor(1000 + Math.random() * 9000);
-      return `NEO-${num}`;
+      let num;
+      if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+        const randomValues = new Uint32Array(1);
+        window.crypto.getRandomValues(randomValues);
+        num = 1000 + (randomValues[0] % 9000);
+      } else {
+        num = Math.floor(1000 + Math.random() * 9000);
+      }
+      return `PQ-${num}`;
     }
 
     function formatRank(rank) {
@@ -2004,7 +2060,7 @@
           conn.send(payload);
           return true;
         } catch (err) {
-          console.warn('[NeoQuiz P2P] Échec envoi message:', err);
+          console.warn('[PeerQuizz P2P] Échec envoi message:', err);
         }
       }
       return false;
@@ -2208,7 +2264,7 @@
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
     function downloadSampleCSV() {
@@ -2219,7 +2275,7 @@
         "Quel langage s'execute nativement dans le navigateur ?;Python;JavaScript;C++;Rust;B;20"
       ].join("\n");
 
-      triggerCSVDownload(sampleContent, "modele_neoquiz.csv");
+      triggerCSVDownload(sampleContent, "modele_peerquizz.csv");
       showToast("Modèle CSV téléchargé !");
     }
 
@@ -2244,7 +2300,7 @@
           }
         }
       } catch (err) {
-        console.warn('[NeoQuiz Studio] Impossible de lire localStorage:', err);
+        console.warn('[PeerQuizz Studio] Impossible de lire localStorage:', err);
       }
     }
 
@@ -2255,7 +2311,7 @@
           questions: state.editorQuestions
         }));
       } catch (err) {
-        console.warn('[NeoQuiz Studio] Sauvegarde localStorage ignorée:', err);
+        console.warn('[PeerQuizz Studio] Sauvegarde localStorage ignorée:', err);
       }
     }
 
@@ -2355,10 +2411,27 @@
     function launchHostWithEditorQuiz() {
       try {
         const validQuestions = validateEditorQuiz();
+        const title = (state.editorTitle || '').trim() || 'Quiz Personnalisé';
+        const keepCurrentRoom = state.role === 'host' &&
+          state.roomCode &&
+          state.phase === 'lobby' &&
+          state.peer &&
+          !state.peer.destroyed;
+
         state.quiz = validQuestions;
-        state.quizTitle = (state.editorTitle || '').trim() || 'Quiz Personnalisé';
-        initHost();
-        showToast(`🚀 "${state.quizTitle}" chargé (${validQuestions.length} questions) !`);
+        state.quizTitle = title;
+
+        if (keepCurrentRoom) {
+          // L'hôte éditait le quiz de son salon : on garde le code et les joueurs connectés.
+          renderHostQuizPreview();
+          renderHostPlayers();
+          broadcastRoster();
+          showView('view-host-lobby');
+          showToast(`✅ "${title}" mis à jour dans le salon ${state.roomCode} (${validQuestions.length} questions).`);
+        } else {
+          initHost();
+          showToast(`🚀 "${title}" chargé (${validQuestions.length} questions) !`);
+        }
       } catch (err) {
         showToast(err.message, true);
       }
@@ -2444,7 +2517,7 @@
       state.peer.on('connection', (conn) => {
         conn.on('data', (data) => handlePlayerMessage(conn, data));
         conn.on('close', () => handlePlayerDisconnect(conn));
-        conn.on('error', (err) => console.warn('[NeoQuiz P2P] Erreur canal joueur:', err));
+        conn.on('error', (err) => console.warn('[PeerQuizz P2P] Erreur canal joueur:', err));
       });
 
       state.peer.on('disconnected', () => {
@@ -2455,7 +2528,7 @@
       });
 
       state.peer.on('error', (err) => {
-        console.error('[NeoQuiz P2P] Erreur PeerJS Hôte:', err);
+        console.error('[PeerQuizz P2P] Erreur PeerJS Hôte:', err);
         if (err.type === 'unavailable-id') {
           showToast('Code déjà occupé, génération d’un nouveau salon...');
           initHost(generateRoomCode());
@@ -2478,7 +2551,7 @@
         let changed = false;
         for (const p of state.players.values()) {
           if (p.connected) {
-            if (!p.conn || !p.conn.open || now - p.lastSeen > 12000) {
+            if (!p.conn || !p.conn.open || now - p.lastSeen > 30000) {
               p.connected = false;
               changed = true;
             } else {
@@ -2500,7 +2573,11 @@
       switch (data.type) {
         case 'JOIN': {
           const uid = String(data.uid || conn.peer);
-          const rawName = String(data.name || 'Joueur').trim().slice(0, 18) || 'Joueur';
+          const rawName = String(data.name || 'Joueur')
+            .replace(/[\u0000-\u001f\u007f]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 18) || 'Joueur';
           let playerObj = state.players.get(uid);
 
           if (playerObj) {
@@ -2671,7 +2748,7 @@
       } else {
         container.innerHTML = activePlayers.map(p => `
           <div class="player-chip">
-            <span class="player-avatar" style="background: ${p.color};">${escapeHTML(p.name.charAt(0).toUpperCase())}</span>
+            <span class="player-avatar" style="background: ${safeColor(p.color)};">${escapeHTML(p.name.charAt(0).toUpperCase())}</span>
             <span>${escapeHTML(p.name)}</span>
           </div>
         `).join('');
@@ -2869,7 +2946,7 @@
           <div class="leaderboard-row ${topClass}">
             <div class="leaderboard-player-info">
               <span class="rank-badge">${medal}</span>
-              <span class="player-avatar" style="background: ${p.color}; margin-right: 0.65rem;">
+              <span class="player-avatar" style="background: ${safeColor(p.color)}; margin-right: 0.65rem;">
                 ${escapeHTML(p.name.charAt(0).toUpperCase())}
               </span>
               <strong class="leaderboard-player-name">${escapeHTML(p.name)}</strong>
@@ -2902,15 +2979,15 @@
         const roomParam = parsedUrl.searchParams.get('room');
         if (roomParam) {
           const normalized = normalizeRoomCode(roomParam);
-          if (/^NEO-\d{4}$/.test(normalized)) return normalized;
+          if (/^PQ-\d{4}$/.test(normalized)) return normalized;
         }
       } catch (_) {}
 
-      const paramMatch = trimmed.match(/[?&]room=(?:NEO-)?(\d{4})/i);
-      if (paramMatch) return `NEO-${paramMatch[1]}`;
+      const paramMatch = trimmed.match(/[?&]room=(?:PQ-)?(\d{4})/i);
+      if (paramMatch) return `PQ-${paramMatch[1]}`;
 
-      const codeMatch = trimmed.match(/\b(?:NEO-)?(\d{4})\b/i);
-      if (codeMatch) return `NEO-${codeMatch[1]}`;
+      const codeMatch = trimmed.match(/\b(?:PQ-)?(\d{4})\b/i);
+      if (codeMatch) return `PQ-${codeMatch[1]}`;
 
       return null;
     }
@@ -2982,7 +3059,7 @@
 
         state.qrAnimFrame = requestAnimationFrame(scanTick);
       } catch (err) {
-        console.error('[NeoQuiz QR] Erreur caméra:', err);
+        console.error('[PeerQuizz QR] Erreur caméra:', err);
         stopQrScanner();
         const isDenied = err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError';
         showToast(
@@ -3025,8 +3102,8 @@
 
     function joinRoomAsPlayer(rawCode, playerName) {
       const cleanCode = normalizeRoomCode(rawCode);
-      if (!/^NEO-\d{4}$/.test(cleanCode)) {
-        showToast("Code invalide. Exemple : NEO-4829 ou 4829", true);
+      if (!/^PQ-\d{4}$/.test(cleanCode)) {
+        showToast("Code invalide. Exemple : PQ-4829 ou 4829", true);
         return;
       }
 
@@ -3040,7 +3117,7 @@
       state.role = 'player';
       state.roomCode = cleanCode;
       state.playerName = cleanName;
-      sessionStorage.setItem('neoquiz_last_name', cleanName);
+      sessionStorage.setItem('peerquizz_last_name', cleanName);
 
       const submitBtn = document.getElementById('btn-join-submit');
       const retryBtn = document.getElementById('btn-retry-join');
@@ -3097,7 +3174,7 @@
         });
 
         conn.on('error', (err) => {
-          console.error('[NeoQuiz P2P] Erreur DataConnection:', err);
+          console.error('[PeerQuizz P2P] Erreur DataConnection:', err);
         });
       });
 
@@ -3110,7 +3187,7 @@
 
       state.peer.on('error', (err) => {
         clearTimeout(state.joinTimeout);
-        console.error('[NeoQuiz P2P] Erreur PeerJS Client:', err);
+        console.error('[PeerQuizz P2P] Erreur PeerJS Client:', err);
         const isPeerUnavailable = err.type === 'peer-unavailable';
         const statusMsg = isPeerUnavailable
           ? `Salon ${cleanCode} introuvable`
@@ -3214,6 +3291,19 @@
           if (data.isFinal) launchConfetti();
           break;
         }
+
+        case 'RETURN_TO_LOBBY': {
+          clearInterval(state.playerTimerInterval);
+          state.myScore = 0;
+          state.hasVoted = false;
+          document.getElementById('player-score-pill').textContent = '0 pts';
+          document.getElementById('player-voting-area').hidden = false;
+          document.getElementById('player-waiting-vote').hidden = true;
+          document.getElementById('player-result-area').hidden = true;
+          renderPlayerLobbyRoster(data.roster || []);
+          showView('view-player-lobby');
+          break;
+        }
       }
     }
 
@@ -3249,7 +3339,7 @@
       const container = document.getElementById('player-lobby-roster');
       container.innerHTML = roster.map(p => `
         <div class="player-chip">
-          <span class="player-avatar" style="background: ${p.color};">${escapeHTML(p.name.charAt(0).toUpperCase())}</span>
+          <span class="player-avatar" style="background: ${safeColor(p.color)};">${escapeHTML(p.name.charAt(0).toUpperCase())}</span>
           <span>${escapeHTML(p.name)}</span>
         </div>
       `).join('');
@@ -3286,7 +3376,12 @@
         barEl.style.width = `${(rem / durationSec) * 100}%`;
 
         if (ceilSec <= 5) timerEl.classList.add('urgent');
-        if (rem <= 0) clearInterval(state.playerTimerInterval);
+        if (rem <= 0) {
+          clearInterval(state.playerTimerInterval);
+          document.querySelectorAll('#player-answers-grid .answer-btn').forEach(btn => {
+            btn.disabled = true;
+          });
+        }
       }, 100);
     }
 
@@ -3357,7 +3452,7 @@
       const nameInput = document.getElementById('input-player-name');
       const qrHint = document.getElementById('qr-prefill-hint');
 
-      const savedName = sessionStorage.getItem('neoquiz_last_name');
+      const savedName = sessionStorage.getItem('peerquizz_last_name');
       if (savedName) nameInput.value = savedName;
 
       // Détection du paramètre ?room=XXXX dans l'URL
@@ -3365,13 +3460,26 @@
       const roomParam = urlParams.get('room');
       if (roomParam) {
         const formatted = normalizeRoomCode(roomParam);
-        if (/^NEO-\d{4}$/.test(formatted)) {
+        if (/^PQ-\d{4}$/.test(formatted)) {
           codeInput.value = formatted;
           codeInput.readOnly = true;
           qrHint.hidden = false;
           showView('view-join-form');
           setTimeout(() => nameInput.focus(), 150);
         }
+      }
+
+      // Raccourcis PWA : ?action=host ou ?action=join
+      const actionParam = urlParams.get('action');
+      if (!roomParam && actionParam === 'host') {
+        setTimeout(() => initHost(), 150);
+      } else if (!roomParam && actionParam === 'join') {
+        showView('view-join-form');
+        setTimeout(() => nameInput.focus(), 150);
+      } else if (!roomParam && actionParam === 'create') {
+        renderQuizEditor();
+        updateAIPromptOutput();
+        showView('view-creator');
       }
 
       // Navigation depuis l'accueil minimaliste (3 boutons)
@@ -3662,7 +3770,7 @@
       document.getElementById('btn-download-sample').addEventListener('click', downloadSampleCSV);
       document.getElementById('btn-reset-demo').addEventListener('click', () => {
         state.quiz = [...DEFAULT_QUIZ];
-        state.quizTitle = 'Quiz Démo NeoQuiz';
+        state.quizTitle = 'Quiz Démo PeerQuizz';
         renderHostQuizPreview();
         showToast("Quiz démo rechargé.");
       });
@@ -3680,13 +3788,42 @@
       document.getElementById('btn-next-question').addEventListener('click', nextQuestion);
       document.getElementById('btn-restart-lobby').addEventListener('click', () => {
         state.phase = 'lobby';
+        state.currentQuestionIndex = -1;
+        for (const p of state.players.values()) {
+          p.score = 0;
+          p.lastAnswer = null;
+          p.lastPoints = 0;
+          p.lastCorrect = false;
+        }
         renderHostPlayers();
+        renderHostQuizPreview();
         showView('view-host-lobby');
+        broadcastToPlayers({ type: 'RETURN_TO_LOBBY', roster: getRosterSummary() });
+        broadcastRoster();
       });
 
       // Bouton universel ← Accueil et logo
       document.getElementById('btn-universal-home').addEventListener('click', requestReturnToHome);
-      document.getElementById('btn-home-reset').addEventListener('click', requestReturnToHome);
+      const brandButton = document.getElementById('btn-home-reset');
+      brandButton.addEventListener('click', requestReturnToHome);
+      brandButton.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          requestReturnToHome();
+        }
+      });
+
+      // Échap ferme la modale, puis le scanner QR s'il est ouvert.
+      document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        const modal = document.getElementById('confirm-modal');
+        const scanner = document.getElementById('qr-scanner-box');
+        if (modal && !modal.hidden) {
+          setConfirmModalOpen(false);
+        } else if (scanner && !scanner.hidden) {
+          stopQrScanner();
+        }
+      });
 
       // Actions de la modale de confirmation
       document.getElementById('btn-cancel-leave').addEventListener('click', () => {
@@ -3695,6 +3832,56 @@
       document.getElementById('btn-confirm-leave').addEventListener('click', () => {
         returnToHomeClean();
       });
+
+      // ==========================================================================
+      // PWA : INSTALLATION & SERVICE WORKER
+      // ==========================================================================
+      const installBtn = document.getElementById('btn-install-pwa');
+      const isStandalone = window.matchMedia('(display-mode: standalone)').matches ||
+        window.navigator.standalone === true;
+      const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+      let deferredInstallPrompt = null;
+
+      if (installBtn && !isStandalone && isIos) {
+        installBtn.hidden = false;
+      }
+
+      window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        deferredInstallPrompt = e;
+        if (installBtn && !isStandalone) installBtn.hidden = false;
+      });
+
+      if (installBtn) {
+        installBtn.addEventListener('click', async () => {
+          if (!deferredInstallPrompt) {
+            showToast(
+              isIos
+                ? "Sur iPhone/iPad : Partager → « Sur l'écran d'accueil »."
+                : "Utilisez le menu de votre navigateur → « Installer l'application »."
+            );
+            return;
+          }
+          deferredInstallPrompt.prompt();
+          const choice = await deferredInstallPrompt.userChoice;
+          deferredInstallPrompt = null;
+          installBtn.hidden = true;
+          showToast(choice.outcome === 'accepted' ? "📲 PeerQuizz installé !" : "Installation annulée.");
+        });
+      }
+
+      window.addEventListener('appinstalled', () => {
+        if (installBtn) installBtn.hidden = true;
+        showToast("📲 PeerQuizz installé !");
+      });
+
+      if ('serviceWorker' in navigator && window.location.protocol !== 'file:') {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('./sw.js').catch((err) => {
+            console.warn('[PeerQuizz PWA] Service worker non enregistré:', err);
+          });
+        });
+      }
     });
   </script>
 </body>

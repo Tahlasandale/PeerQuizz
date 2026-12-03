@@ -2,35 +2,49 @@
 
 **Démo en ligne :** <https://tahlasandale.github.io/PeerQuizz/>
 
-Quiz multijoueur P2P (WebRTC) dans un seul fichier HTML : l'hôte ouvre un salon, les joueurs le rejoignent via un code ou un QR Code, et tout le monde joue sans serveur applicatif.
+Quiz multijoueur P2P (WebRTC) installable comme PWA : l'hôte ouvre un salon, les joueurs le rejoignent via un code ou un QR Code, et tout le monde joue sans serveur applicatif.
 
 ## Lancer le projet
 
-Le fichier `index.html` est autonome, mais les modules PeerJS / QRCode / jsQR sont chargés depuis des CDN. Un petit serveur local est recommandé (la caméra et certaines API navigateur ne fonctionnent pas en `file://`) :
+Un petit serveur local est nécessaire (service worker, caméra et certaines API navigateur ne fonctionnent pas en `file://`) :
 
 ```bash
 cd ~/Documents/dev/PeerQuizz
 python3 -m http.server 8080
 ```
 
-Puis ouvrir <http://localhost:8080>.
+Puis ouvrir <http://localhost:8080>. Le service worker est actif sur `localhost` et en HTTPS.
 
 ## Fonctionnalités
 
-- **Accueil minimaliste** : Rejoindre, Héberger, Créer un quiz.
-- **Hébergement P2P** : salon `NEO-XXXX` via PeerJS, synchronisation d'état, heartbeat ping/pong, reconnexion par `playerId`.
-- **Partage** : code de session, lien `?room=XXXX` et QR Code.
+- **Accueil minimaliste** : Rejoindre, Héberger, Créer un quiz, installer l'application.
+- **Hébergement P2P** : salon `PQ-XXXX` via PeerJS, synchronisation d'état, heartbeat ping/pong, reconnexion par `playerId`.
+- **Partage** : code de session, lien `?room=PQ-XXXX` et QR Code.
 - **Rejoindre** : saisie manuelle du code ou scan du QR Code à la caméra (jsQR).
 - **Éditeur de quiz** : questions/réponses, bonne réponse, durée par question, réorganisation, import/export CSV, sauvegarde automatique dans `localStorage`.
 - **Générateur de prompts IA** : prompt prêt à copier pour créer un quiz (sujet, public, langue, nombre de questions, durée).
 - **Partie** : questions chronométrées, révélation, classement, podium final.
+- **PWA** : manifeste, icônes maskables, installation sur mobile/desktop et app shell hors ligne.
 
-## Dépendances CDN
+## PWA
 
-- [PeerJS](https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js)
-- [QRCode.js](https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js)
-- [jsQR](https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js)
-- Police Inter (Google Fonts)
+- `manifest.webmanifest` : nom, icônes 192/512, icône maskable, raccourcis Héberger / Rejoindre / Créer.
+- `sw.js` : précache de l'app shell, des bibliothèques et des polices locales, stratégie network-first pour les navigations.
+- `icons/` : icônes générées depuis `icons/icon.svg`.
+- `?action=host`, `?action=join` et `?action=create` ouvrent directement le bon écran (raccourcis PWA).
+
+Après une modification des fichiers de l'app shell, incrémenter `VERSION` dans `sw.js` pour forcer le renouvellement du cache.
+
+## Dépendances
+
+Bibliothèques servies localement dans `vendor/` (voir `vendor/LICENSES.md`) :
+
+- PeerJS 1.5.4 — MIT
+- QRCode.js 1.0.0 — MIT
+- jsQR 1.4.0 — Apache-2.0
+- Police Inter (variable, sous-ensembles latin/latin-ext) — SIL OFL 1.1
+
+L'application ne dépend d'aucune ressource distante : elle fonctionne intégralement hors ligne une fois l'app shell mise en cache.
 
 ## Notes
 
