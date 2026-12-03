@@ -1,5 +1,5 @@
 /* PeerQuizz — service worker (app shell + runtime cache) */
-const VERSION = 'v1';
+const VERSION = 'v2';
 const APP_CACHE = `peerquizz-app-${VERSION}`;
 const RUNTIME_CACHE = `peerquizz-runtime-${VERSION}`;
 
@@ -19,6 +19,7 @@ const APP_SHELL = [
   './vendor/peerjs.min.js',
   './vendor/qrcode.min.js',
   './vendor/jsQR.min.js',
+  './vendor/pako.min.js',
   './vendor/fonts/inter.css',
   './vendor/fonts/inter-latin.woff2',
   './vendor/fonts/inter-latin-ext.woff2'

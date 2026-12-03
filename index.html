@@ -24,6 +24,7 @@
   <script src="vendor/peerjs.min.js"></script>
   <script src="vendor/qrcode.min.js"></script>
   <script src="vendor/jsQR.min.js"></script>
+  <script src="vendor/pako.min.js"></script>
 
   <style>
     /* ==========================================================================
@@ -553,6 +554,13 @@
       display: flex;
       flex-wrap: wrap;
       gap: 0.5rem;
+    }
+
+    .creator-header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.55rem;
+      justify-content: flex-end;
     }
 
     .editor-questions-stack {
@@ -1329,6 +1337,111 @@
       box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
       animation: popIn 0.22s ease;
     }
+
+    /* ==========================================================================
+       MODALE DE PARTAGE D'UN QUIZ PAR LIEN / QR CODE
+       ========================================================================== */
+    .share-modal-card {
+      max-width: 540px;
+      text-align: left;
+    }
+
+    .share-modal-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 1rem;
+      margin-bottom: 1.1rem;
+    }
+
+    .share-modal-kicker {
+      display: block;
+      color: var(--neon-cyan);
+      font-size: 0.72rem;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin-bottom: 0.25rem;
+    }
+
+    .share-modal-head h3 {
+      font-size: 1.25rem;
+      line-height: 1.3;
+    }
+
+    .share-modal-head p {
+      color: var(--text-muted);
+      font-size: 0.84rem;
+      margin-top: 0.3rem;
+    }
+
+    .btn-close-modal {
+      width: 36px;
+      height: 36px;
+      flex: 0 0 auto;
+      border-radius: 50%;
+      border: 1px solid var(--border-glass);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-main);
+      font-size: 1rem;
+      font-family: inherit;
+      cursor: pointer;
+      transition: var(--transition);
+    }
+
+    .btn-close-modal:hover {
+      background: rgba(255, 255, 255, 0.14);
+      border-color: rgba(255, 255, 255, 0.28);
+    }
+
+    .share-url-row {
+      display: flex;
+      align-items: stretch;
+      gap: 0.55rem;
+    }
+
+    .share-url-row input {
+      flex: 1;
+      min-width: 0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.8rem;
+      background: rgba(0, 0, 0, 0.28);
+    }
+
+    .share-warning {
+      margin-top: 0.75rem;
+      padding: 0.7rem 0.85rem;
+      border-radius: var(--radius-sm);
+      border: 1px solid rgba(255, 183, 3, 0.42);
+      background: rgba(255, 183, 3, 0.1);
+      color: #ffe8a3;
+      font-size: 0.82rem;
+      line-height: 1.45;
+    }
+
+    .share-qr-frame {
+      width: fit-content;
+      max-width: 100%;
+      margin: 1.15rem auto 0;
+      padding: 14px;
+      border-radius: 18px;
+      background: #ffffff;
+      box-shadow: 0 0 0 1px rgba(0, 245, 212, 0.36), 0 18px 45px rgba(0, 0, 0, 0.45);
+    }
+
+    .share-qr-frame img,
+    .share-qr-frame canvas {
+      display: block;
+      max-width: 100%;
+      height: auto;
+    }
+
+    .share-qr-hint {
+      margin-top: 0.65rem;
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 0.78rem;
+    }
   </style>
 </head>
 <body>
@@ -1403,9 +1516,14 @@
             </span>
             <h2>Éditeur de Quiz & Générateur IA</h2>
           </div>
-          <button type="button" id="btn-creator-launch-host" class="btn btn-primary">
-            <span>🚀 Lancer ce quiz</span>
-          </button>
+          <div class="creator-header-actions">
+            <button type="button" id="btn-editor-share" class="btn btn-glass" disabled title="Créer un lien et un QR code pour partager ce quiz">
+              🔗 Partager
+            </button>
+            <button type="button" id="btn-creator-launch-host" class="btn btn-primary">
+              <span>🚀 Lancer ce quiz</span>
+            </button>
+          </div>
         </div>
 
         <!-- Onglets de navigation du Studio -->
@@ -1816,6 +1934,35 @@
     </div>
   </div>
 
+  <!-- Modale de partage d'un quiz par URL / QR Code -->
+  <div id="share-modal" class="modal-overlay hidden" hidden role="dialog" aria-modal="true" aria-labelledby="share-modal-title">
+    <div class="modal-card share-modal-card">
+      <div class="share-modal-head">
+        <div>
+          <span class="share-modal-kicker">Lien du quiz</span>
+          <h3 id="share-modal-title">Partager ce quiz</h3>
+          <p>Le quiz voyage dans le lien : aucun serveur, aucun compte, aucun stockage.</p>
+        </div>
+        <button type="button" id="btn-close-share-modal" class="btn-close-modal" aria-label="Fermer la fenêtre de partage">✕</button>
+      </div>
+
+      <div class="input-group">
+        <label for="share-url-input">URL à partager</label>
+        <div class="share-url-row">
+          <input type="text" id="share-url-input" readonly spellcheck="false" />
+          <button type="button" id="btn-copy-share-url" class="btn btn-primary btn-sm">Copier</button>
+        </div>
+      </div>
+
+      <div id="share-length-warning" class="share-warning" hidden></div>
+
+      <div id="share-qr-frame" class="share-qr-frame" hidden>
+        <div id="share-qr-container" aria-label="QR code du quiz"></div>
+      </div>
+      <p id="share-qr-hint" class="share-qr-hint" hidden>Scannez ce QR code avec l'appareil photo du téléphone.</p>
+    </div>
+  </div>
+
   <script>
     /**
      * ============================================================================
@@ -1825,6 +1972,16 @@
 
     const PEER_PREFIX = 'peerquizz-p2p-v1-';
     const EDITOR_STORAGE_KEY = 'peerquizz_studio_draft_v1';
+
+    // Partage d'un quiz dans le fragment d'URL (#v1=...)
+    const SHARE_HASH_VERSION = 1;
+    const SHARE_MAX_URL_LENGTH = 2000;
+    const SHARE_MAX_QR_LENGTH = 2900;
+    const SHARE_MAX_QUESTIONS = 100;
+    const SHARE_MAX_TITLE_LENGTH = 80;
+    const SHARE_MAX_QUESTION_LENGTH = 500;
+    const SHARE_MAX_OPTION_LENGTH = 200;
+    const SHARE_MAX_DECOMPRESSED_BYTES = 1024 * 1024;
 
     // Configuration ICE / STUN multi-fournisseurs pour traverser les NAT mobiles (4G/5G/Wi-Fi)
     const PEER_CONFIG = {
@@ -2031,6 +2188,435 @@
       return copied;
     }
 
+    // ==========================================================================
+    // PARTAGE D'UN QUIZ DANS L'URL (#v1=...) — SANS SERVEUR
+    // ==========================================================================
+    function bytesToBase64Url(bytes) {
+      let binary = '';
+      const chunkSize = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunkSize) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+      }
+      return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+    }
+
+    function base64UrlToBytes(value) {
+      const normalized = String(value || '').replace(/-/g, '+').replace(/_/g, '/');
+      const padded = normalized + '='.repeat((4 - normalized.length % 4) % 4);
+      const binary = atob(padded);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return bytes;
+    }
+
+    async function readStreamWithLimit(stream, maxBytes) {
+      const reader = stream.getReader();
+      const chunks = [];
+      let total = 0;
+
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          total += value.byteLength;
+          if (total > maxBytes) {
+            await reader.cancel();
+            throw new Error('Données de quiz trop volumineuses.');
+          }
+          chunks.push(value);
+        }
+      } finally {
+        if (typeof reader.releaseLock === 'function') reader.releaseLock();
+      }
+
+      const output = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) {
+        output.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      return output;
+    }
+
+    function inflatePakoWithLimit(bytes, maxBytes) {
+      if (!window.pako || typeof window.pako.Inflate !== 'function') {
+        throw new Error("La décompression n'est pas disponible dans ce navigateur.");
+      }
+
+      const inflator = new window.pako.Inflate({ raw: true });
+      const chunks = [];
+      let total = 0;
+
+      inflator.onData = (chunk) => {
+        total += chunk.length;
+        if (total > maxBytes) {
+          throw new Error('Données de quiz trop volumineuses.');
+        }
+        chunks.push(chunk);
+      };
+      inflator.push(bytes, true);
+
+      if (inflator.err) {
+        throw new Error('Données de quiz illisibles.');
+      }
+
+      const output = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) {
+        output.set(chunk, offset);
+        offset += chunk.length;
+      }
+      return output;
+    }
+
+    async function compressShareBytes(bytes) {
+      if (typeof CompressionStream === 'function') {
+        try {
+          const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+          return new Uint8Array(await new Response(stream).arrayBuffer());
+        } catch (_) {
+          // Certains navigateurs exposent CompressionStream sans deflate-raw.
+        }
+      }
+      if (window.pako && typeof window.pako.deflateRaw === 'function') {
+        return window.pako.deflateRaw(bytes);
+      }
+      throw new Error("La compression n'est pas disponible dans ce navigateur.");
+    }
+
+    async function decompressShareBytes(bytes) {
+      if (typeof DecompressionStream === 'function') {
+        try {
+          const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+          return await readStreamWithLimit(stream, SHARE_MAX_DECOMPRESSED_BYTES);
+        } catch (_) {
+          // Fallback pako ci-dessous.
+        }
+      }
+      return inflatePakoWithLimit(bytes, SHARE_MAX_DECOMPRESSED_BYTES);
+    }
+
+    function isEditorQuizShareable() {
+      if (!Array.isArray(state.editorQuestions) || state.editorQuestions.length === 0) return false;
+      return state.editorQuestions.every(q =>
+        q &&
+        String(q.question || '').trim() &&
+        Array.isArray(q.options) &&
+        q.options.length === 4 &&
+        q.options.every(opt => String(opt || '').trim()) &&
+        Number.isInteger(q.correctIndex) &&
+        q.correctIndex >= 0 &&
+        q.correctIndex < 4
+      );
+    }
+
+    function updateShareButtonState() {
+      const button = document.getElementById('btn-editor-share');
+      if (!button) return;
+      const ready = isEditorQuizShareable();
+      button.disabled = !ready;
+      button.title = ready
+        ? 'Créer un lien et un QR code pour partager ce quiz'
+        : 'Remplissez toutes les questions et réponses pour pouvoir partager';
+    }
+
+    function getShareableQuizOrThrow() {
+      const questions = validateEditorQuiz();
+
+      if (questions.length > SHARE_MAX_QUESTIONS) {
+        throw new Error(`Un lien ne peut contenir que ${SHARE_MAX_QUESTIONS} questions maximum.`);
+      }
+
+      const title = (state.editorTitle || '').trim() || 'Quiz partagé';
+      if (title.length > SHARE_MAX_TITLE_LENGTH) {
+        throw new Error(`Le titre doit faire moins de ${SHARE_MAX_TITLE_LENGTH} caractères pour être partagé.`);
+      }
+
+      questions.forEach((q, idx) => {
+        if (q.question.length > SHARE_MAX_QUESTION_LENGTH) {
+          throw new Error(`La question #${idx + 1} est trop longue pour un lien partageable.`);
+        }
+        if (q.options.some(opt => opt.length > SHARE_MAX_OPTION_LENGTH)) {
+          throw new Error(`Une réponse de la question #${idx + 1} est trop longue pour un lien partageable.`);
+        }
+      });
+
+      return { title, questions };
+    }
+
+    async function buildQuizShareUrl(title, questions) {
+      const payload = {
+        v: SHARE_HASH_VERSION,
+        t: title,
+        q: questions.map(q => [q.question, q.options, q.correctIndex, q.time])
+      };
+      const bytes = new TextEncoder().encode(JSON.stringify(payload));
+      const compressed = await compressShareBytes(bytes);
+      const encoded = bytesToBase64Url(compressed);
+      const base = new URL(window.location.href);
+      base.search = '';
+      base.hash = '';
+      return `${base.toString()}#v${SHARE_HASH_VERSION}=${encoded}`;
+    }
+
+    function validateSharedQuizPayload(payload) {
+      if (!payload || payload.v !== SHARE_HASH_VERSION || !Array.isArray(payload.q)) {
+        throw new Error('Structure de quiz invalide.');
+      }
+
+      const title = typeof payload.t === 'string' ? payload.t.trim() : '';
+      if (!title || title.length > SHARE_MAX_TITLE_LENGTH) {
+        throw new Error('Titre de quiz invalide.');
+      }
+
+      if (payload.q.length < 1 || payload.q.length > SHARE_MAX_QUESTIONS) {
+        throw new Error('Nombre de questions invalide.');
+      }
+
+      const questions = payload.q.map((row, idx) => {
+        if (!Array.isArray(row) || row.length !== 4) {
+          throw new Error(`Question #${idx + 1} invalide.`);
+        }
+
+        const question = typeof row[0] === 'string' ? row[0].trim() : '';
+        const options = Array.isArray(row[1]) && row[1].length === 4
+          ? row[1].map(opt => String(opt ?? '').trim())
+          : null;
+        const correctIndex = Number(row[2]);
+        const timeValue = Number(row[3]);
+
+        if (!question || question.length > SHARE_MAX_QUESTION_LENGTH) {
+          throw new Error(`Question #${idx + 1} invalide.`);
+        }
+        if (!options || options.some(opt => !opt || opt.length > SHARE_MAX_OPTION_LENGTH)) {
+          throw new Error(`Réponses de la question #${idx + 1} invalides.`);
+        }
+        if (!Number.isInteger(correctIndex) || correctIndex < 0 || correctIndex > 3) {
+          throw new Error(`Bonne réponse de la question #${idx + 1} invalide.`);
+        }
+
+        return {
+          question,
+          options,
+          correctIndex,
+          time: Number.isInteger(timeValue) && timeValue >= 5 && timeValue <= 120 ? timeValue : 20
+        };
+      });
+
+      return { title, questions };
+    }
+
+    async function decodeQuizSharePayload(encoded) {
+      if (!encoded || encoded.length > 60000) {
+        throw new Error('Lien trop volumineux.');
+      }
+
+      const compressed = base64UrlToBytes(encoded);
+      if (compressed.length > 40000) {
+        throw new Error('Lien trop volumineux.');
+      }
+
+      const raw = await decompressShareBytes(compressed);
+      if (raw.byteLength > SHARE_MAX_DECOMPRESSED_BYTES) {
+        throw new Error('Lien trop volumineux.');
+      }
+
+      let payload;
+      try {
+        payload = JSON.parse(new TextDecoder().decode(raw));
+      } catch (_) {
+        throw new Error('Données de quiz illisibles.');
+      }
+
+      return validateSharedQuizPayload(payload);
+    }
+
+    function applySharedQuizToEditor(quiz) {
+      state.editorTitle = quiz.title;
+      state.editorQuestions = quiz.questions.map(q => ({
+        question: q.question,
+        options: [...q.options],
+        correctIndex: q.correctIndex,
+        time: q.time
+      }));
+    }
+
+    function resetEditorToBlank(persist = false) {
+      state.editorTitle = 'Mon Quiz Personnalisé';
+      state.editorQuestions = [{
+        question: '',
+        options: ['', '', '', ''],
+        correctIndex: 0,
+        time: 20
+      }];
+      if (persist) saveEditorToStorage();
+    }
+
+    async function importSharedQuizFromHash() {
+      const hash = window.location.hash;
+      if (!hash || hash === '#') return false;
+
+      try {
+        const match = hash.slice(1).match(/^v(\d+)=(.+)$/);
+        if (!match || Number(match[1]) !== SHARE_HASH_VERSION) {
+          throw new Error('Version ou format de lien inconnu.');
+        }
+
+        const quiz = await decodeQuizSharePayload(match[2]);
+        applySharedQuizToEditor(quiz);
+        saveEditorToStorage();
+        renderQuizEditor();
+        updateAIPromptOutput();
+        showView('view-creator');
+
+        // Le quiz est chargé : on nettoie le fragment pour que les modifications
+        // ultérieures et un rechargement ne réappliquent pas l'ancienne version.
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.hash = '';
+        window.history.replaceState({}, '', cleanUrl.toString());
+
+        showToast(`🔗 Quiz « ${quiz.title} » chargé depuis le lien.`);
+        return true;
+      } catch (_) {
+        showToast("Ce lien est invalide ou incomplet : redemandez le lien ou le QR code. L'éditeur a été ouvert vide.", true);
+        resetEditorToBlank(false);
+        renderQuizEditor();
+        updateAIPromptOutput();
+        showView('view-creator');
+
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.hash = '';
+        window.history.replaceState({}, '', cleanUrl.toString());
+        return true;
+      }
+    }
+
+    let shareCopyResetTimeout = null;
+
+    function resetShareCopyButtonState() {
+      clearTimeout(shareCopyResetTimeout);
+      shareCopyResetTimeout = null;
+      const copyBtn = document.getElementById('btn-copy-share-url');
+      if (copyBtn && copyBtn.dataset.defaultLabel) {
+        copyBtn.textContent = copyBtn.dataset.defaultLabel;
+      }
+    }
+
+    function setShareModalOpen(isOpen) {
+      const modal = document.getElementById('share-modal');
+      if (!modal) return;
+      if (isOpen) {
+        modal.hidden = false;
+        modal.classList.remove('hidden');
+        setTimeout(() => {
+          const input = document.getElementById('share-url-input');
+          if (input) {
+            input.focus();
+            input.select();
+          }
+        }, 30);
+      } else {
+        resetShareCopyButtonState();
+        modal.hidden = true;
+        modal.classList.add('hidden');
+        const shareButton = document.getElementById('btn-editor-share');
+        if (shareButton) {
+          setTimeout(() => {
+            if (document.getElementById('view-creator').classList.contains('active')) {
+              shareButton.focus();
+            }
+          }, 20);
+        }
+      }
+    }
+
+    function generateShareQRCode(url) {
+      const container = document.getElementById('share-qr-container');
+      if (!container) return false;
+      container.innerHTML = '';
+      if (typeof QRCode !== 'function') return false;
+
+      const level = url.length > 1200 ? QRCode.CorrectLevel.L : QRCode.CorrectLevel.M;
+      new QRCode(container, {
+        text: url,
+        width: 260,
+        height: 260,
+        colorDark: '#05060f',
+        colorLight: '#ffffff',
+        correctLevel: level
+      });
+      return true;
+    }
+
+    async function openShareModal() {
+      try {
+        const data = getShareableQuizOrThrow();
+        const url = await buildQuizShareUrl(data.title, data.questions);
+        const urlInput = document.getElementById('share-url-input');
+        const warning = document.getElementById('share-length-warning');
+        const qrFrame = document.getElementById('share-qr-frame');
+        const qrContainer = document.getElementById('share-qr-container');
+        const qrHint = document.getElementById('share-qr-hint');
+
+        if (urlInput) urlInput.value = url;
+        resetShareCopyButtonState();
+        if (warning) {
+          warning.hidden = true;
+          warning.textContent = '';
+        }
+        if (qrContainer) qrContainer.innerHTML = '';
+        if (qrFrame) qrFrame.hidden = true;
+        if (qrHint) qrHint.hidden = true;
+
+        if (url.length > SHARE_MAX_URL_LENGTH) {
+          if (warning) {
+            warning.hidden = false;
+            warning.textContent = `Ce lien fait ${url.length} caractères. Il peut être trop long pour certaines messageries : préférez l'export CSV si le lien est tronqué.`;
+          }
+        }
+
+        let qrReady = false;
+        if (url.length <= SHARE_MAX_QR_LENGTH) {
+          try {
+            qrReady = generateShareQRCode(url);
+          } catch (err) {
+            qrReady = false;
+          }
+        }
+
+        if (qrReady) {
+          if (qrFrame) qrFrame.hidden = false;
+          if (qrHint) qrHint.hidden = false;
+        } else if (warning) {
+          warning.hidden = false;
+          const qrMsg = "Le QR code n'a pas pu être généré pour ce lien ; utilisez l'URL ou l'export CSV.";
+          warning.textContent = warning.textContent ? `${warning.textContent} ${qrMsg}` : qrMsg;
+        }
+
+        setShareModalOpen(true);
+      } catch (err) {
+        showToast(err.message || "Impossible de générer le lien de partage.", true);
+      }
+    }
+
+    async function copyShareUrl() {
+      const input = document.getElementById('share-url-input');
+      const button = document.getElementById('btn-copy-share-url');
+      if (!input || !button || !input.value) return;
+
+      const originalLabel = button.dataset.defaultLabel || button.textContent;
+      button.dataset.defaultLabel = originalLabel;
+      const copied = await copyTextToClipboard(input.value, '🔗 Lien du quiz copié !');
+      if (copied) {
+        clearTimeout(shareCopyResetTimeout);
+        button.textContent = 'Copié ✓';
+        shareCopyResetTimeout = setTimeout(() => {
+          button.textContent = originalLabel;
+          shareCopyResetTimeout = null;
+        }, 1200);
+      }
+    }
+
     function normalizeRoomCode(raw) {
       const cleaned = String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
       if (/^\d{4}$/.test(cleaned)) return `PQ-${cleaned}`;
@@ -2078,6 +2664,9 @@
       if (viewId !== 'view-join-form') {
         stopQrScanner();
       }
+      if (viewId !== 'view-creator') {
+        setShareModalOpen(false);
+      }
 
       document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
       const target = document.getElementById(viewId);
@@ -2113,10 +2702,12 @@
 
     function returnToHomeClean() {
       setConfirmModalOpen(false);
+      setShareModalOpen(false);
       cleanupNetwork();
 
       const cleanUrl = new URL(window.location.href);
       cleanUrl.search = '';
+      cleanUrl.hash = '';
       window.history.replaceState({}, '', cleanUrl.toString());
 
       updateIdleNetworkBadge();
@@ -2378,6 +2969,8 @@
           </div>
         `;
       }).join('');
+
+      updateShareButtonState();
     }
 
     function validateEditorQuiz() {
@@ -2496,6 +3089,7 @@
 
       const shareUrlObj = new URL(window.location.href);
       shareUrlObj.search = `?room=${encodeURIComponent(state.roomCode)}`;
+      shareUrlObj.hash = '';
       state.inviteUrl = shareUrlObj.toString();
 
       document.getElementById('host-room-code').textContent = state.roomCode;
@@ -3438,12 +4032,19 @@
     // ============================================================================
     // INITIALISATION DOM & ÉVÉNEMENTS
     // ============================================================================
-    document.addEventListener('DOMContentLoaded', () => {
+    document.addEventListener('DOMContentLoaded', async () => {
       setConfirmModalOpen(false);
       updateIdleNetworkBadge();
       loadEditorFromStorage();
       renderQuizEditor();
       updateAIPromptOutput();
+
+      // Un lien #v1=... remplace le brouillon local et ouvre directement l'éditeur.
+      const sharedQuizHandled = await importSharedQuizFromHash();
+
+      window.addEventListener('hashchange', () => {
+        importSharedQuizFromHash();
+      });
 
       window.addEventListener('online', updateIdleNetworkBadge);
       window.addEventListener('offline', updateIdleNetworkBadge);
@@ -3458,7 +4059,7 @@
       // Détection du paramètre ?room=XXXX dans l'URL
       const urlParams = new URLSearchParams(window.location.search);
       const roomParam = urlParams.get('room');
-      if (roomParam) {
+      if (!sharedQuizHandled && roomParam) {
         const formatted = normalizeRoomCode(roomParam);
         if (/^PQ-\d{4}$/.test(formatted)) {
           codeInput.value = formatted;
@@ -3471,12 +4072,12 @@
 
       // Raccourcis PWA : ?action=host ou ?action=join
       const actionParam = urlParams.get('action');
-      if (!roomParam && actionParam === 'host') {
+      if (!sharedQuizHandled && !roomParam && actionParam === 'host') {
         setTimeout(() => initHost(), 150);
-      } else if (!roomParam && actionParam === 'join') {
+      } else if (!sharedQuizHandled && !roomParam && actionParam === 'join') {
         showView('view-join-form');
         setTimeout(() => nameInput.focus(), 150);
-      } else if (!roomParam && actionParam === 'create') {
+      } else if (!sharedQuizHandled && !roomParam && actionParam === 'create') {
         renderQuizEditor();
         updateAIPromptOutput();
         showView('view-creator');
@@ -3562,6 +4163,7 @@
           }
         }
         saveEditorToStorage();
+        updateShareButtonState();
       });
 
       // Délégation d'événements pour les boutons d'action des cartes questions
@@ -3703,6 +4305,15 @@
         copyTextToClipboard(promptVal, "📋 Prompt IA copié dans le presse-papier !");
       });
 
+      // Partage du quiz par URL / QR code
+      document.getElementById('btn-editor-share').addEventListener('click', openShareModal);
+      document.getElementById('btn-close-share-modal').addEventListener('click', () => setShareModalOpen(false));
+      document.getElementById('btn-copy-share-url').addEventListener('click', copyShareUrl);
+      document.getElementById('share-url-input').addEventListener('click', (e) => e.target.select());
+      document.getElementById('share-modal').addEventListener('click', (e) => {
+        if (e.target === e.currentTarget) setShareModalOpen(false);
+      });
+
       // ========================================================================
       // BOUTONS SCANNER QR CAMÉRA & CONNEXION JOUEUR
       // ========================================================================
@@ -3816,9 +4427,12 @@
       // Échap ferme la modale, puis le scanner QR s'il est ouvert.
       document.addEventListener('keydown', (e) => {
         if (e.key !== 'Escape') return;
-        const modal = document.getElementById('confirm-modal');
+        const confirmModal = document.getElementById('confirm-modal');
+        const shareModal = document.getElementById('share-modal');
         const scanner = document.getElementById('qr-scanner-box');
-        if (modal && !modal.hidden) {
+        if (shareModal && !shareModal.hidden) {
+          setShareModalOpen(false);
+        } else if (confirmModal && !confirmModal.hidden) {
           setConfirmModalOpen(false);
         } else if (scanner && !scanner.hidden) {
           stopQrScanner();

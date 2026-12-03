@@ -22,6 +22,7 @@ Puis ouvrir <http://localhost:8080>. Le service worker est actif sur `localhost`
 - **Partage** : code de session, lien `?room=PQ-XXXX` et QR Code.
 - **Rejoindre** : saisie manuelle du code ou scan du QR Code à la caméra (jsQR).
 - **Éditeur de quiz** : questions/réponses, bonne réponse, durée par question, réorganisation, import/export CSV, sauvegarde automatique dans `localStorage`.
+- **Partage sans serveur** : un bouton **Partager** encode le quiz compressé dans le fragment d'URL (`#v1=...`) et génère le QR code correspondant. Le fragment n'est jamais envoyé au serveur.
 - **Générateur de prompts IA** : prompt prêt à copier pour créer un quiz (sujet, public, langue, nombre de questions, durée).
 - **Partie** : questions chronométrées, révélation, classement, podium final.
 - **PWA** : manifeste, icônes maskables, installation sur mobile/desktop et app shell hors ligne.
@@ -42,6 +43,7 @@ Bibliothèques servies localement dans `vendor/` (voir `vendor/LICENSES.md`) :
 - PeerJS 1.5.4 — MIT
 - QRCode.js 1.0.0 — MIT
 - jsQR 1.4.0 — Apache-2.0
+- pako 2.1.0 — MIT AND Zlib (repli de compression)
 - Police Inter (variable, sous-ensembles latin/latin-ext) — SIL OFL 1.1
 
 L'application ne dépend d'aucune ressource distante : elle fonctionne intégralement hors ligne une fois l'app shell mise en cache.
